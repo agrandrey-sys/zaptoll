@@ -7,6 +7,10 @@
 - MCP Registry: `com.zaptoll/mcp`
 - Glama: <https://glama.ai/mcp/connectors/com.zaptoll/mcp>
 
+[![ZapToll MCP connector](https://glama.ai/mcp/connectors/com.zaptoll/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.zaptoll/mcp)
+
+On Glama you can browse the tools, check the quality score, and try the server in the browser with the MCP Inspector.
+
 ## Tools
 
 | MCP tool | Price | What it does |
