@@ -163,12 +163,12 @@ test('stock_quote falls back to Finnhub when Yahoo is down and a key is configur
   assert.equal(failed.json.error.credits_charged, 0);
 });
 
-test('web_search uses the keyed provider, cleans results, and charges 5 credits', async () => {
+test('web_search uses the keyed provider, cleans results, and charges 10 credits', async () => {
   const { call, headers } = await setup({ TAVILY_API_KEY: 'tvly-test-key' });
   const out = await mcpCall(call, headers, 'web_search', { query: 'model context protocol', count: 3 });
   assert.equal(out.isError, false);
   assert.equal(out.payload.provider, 'tavily');
-  assert.equal(out.payload.credits_charged, 5);
+  assert.equal(out.payload.credits_charged, 10);
   assert.equal(out.payload.result_count, 1);
   assert.deepEqual(out.payload.results[0], { title: 'MCP docs', url: 'https://modelcontextprotocol.io/', snippet: 'An open protocol.' });
   assert.equal(out.payload.note, undefined);
@@ -176,7 +176,7 @@ test('web_search uses the keyed provider, cleans results, and charges 5 credits'
   const rest = await call('/v1/web/search?q=model+context+protocol&count=3', { headers });
   assert.equal(rest.status, 200);
   assert.equal(rest.json.cached, true);
-  assert.equal(rest.json.credits_charged, 5);
+  assert.equal(rest.json.credits_charged, 10);
 });
 
 test('web_search falls back to the keyless provider with an honest note, and does not charge for no results', async () => {
@@ -206,7 +206,7 @@ test('web_search and stock_quote need a key and are priced in /v1/pricing', asyn
   assert.equal(denied.status, 401);
   const pricing = await call('/v1/pricing');
   const tools = Object.fromEntries(pricing.json.tools.map((t) => [t.id, t.credits]));
-  assert.equal(tools['web.search'], 5);
+  assert.equal(tools['web.search'], 10);
   assert.equal(tools['stock.quote'], 3);
 });
 

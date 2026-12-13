@@ -16,7 +16,7 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | MCP tool | Price | What it does |
 | --- | --- | --- |
 | `web_read` | 5 credits ($0.005) | Fetch a public URL and return Markdown, title, description, links and word count |
-| `web_search` | 5 credits ($0.005) | Search the web: up to 10 results with title, URL and snippet |
+| `web_search` | 10 credits ($0.01) | Search the web: up to 10 results with title, URL and snippet |
 | `stock_quote` | 3 credits ($0.003) | Delayed US stock quotes for up to 5 tickers: price, change, day high/low, volume, timestamp |
 | `market_pulse` | 3 credits ($0.003) | USD prices for BTC, ETH, SOL or any Coinbase pair, plus an optional SEC ticker snapshot |
 | `records_entity` | 10 credits ($0.01) | Look up an SEC filer by name, CIK or ticker: addresses, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
@@ -99,7 +99,7 @@ Pay-per-call tools for AI agents. Live at [zaptoll.com](https://zaptoll.com) and
 | Tool | Price | What you get |
 | --- | --- | --- |
 | `POST /v1/web/read` | 5 credits · $0.005 | Public URL → Markdown, title, description, links, word count |
-| `GET /v1/web/search` | 5 credits · $0.005 | Web search: title, URL, snippet for up to 10 results |
+| `GET /v1/web/search` | 10 credits · $0.01 | Web search: title, URL, snippet for up to 10 results |
 | `GET /v1/stocks/quote` | 3 credits · $0.003 | Delayed US quotes for up to 5 tickers |
 | `GET /v1/market/pulse` | 3 credits · $0.003 | BTC/ETH/SOL (or any Coinbase USD pair) and an optional SEC ticker snapshot |
 | `GET /v1/records/entity` | 10 credits · $0.01 | SEC filer: address, SIC, recent 10-K / 10-Q / 8-K / Form 4 |

@@ -29,7 +29,7 @@ export const PRICES = {
     id: 'web.search',
     method: 'GET',
     path: '/v1/web/search',
-    credits: 5,
+    credits: 10,
     summary: 'Web search: up to 10 results with title, URL, and snippet.',
   },
   stockQuote: {

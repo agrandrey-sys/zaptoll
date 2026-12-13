@@ -173,7 +173,7 @@ function pagePricing(starterCredits) {
   const bodyRows = rows.map(([tool, path, credits, summary]) => `<tr><td><code>${esc(tool)}</code></td><td><code>${esc(path)}</code></td><td>${credits}</td><td>$${creditsToUsd(credits)}</td><td>${esc(summary)}</td></tr>`).join('');
   return layout({
     title: 'ZapToll pricing: pay per call, no monthly minimum',
-    description: 'ZapToll prices: 5 credits to read a page or run a web search, 3 for a stock quote or a crypto market pulse, 10 for an SEC filer, and free balance checks. 1 credit = $0.001.',
+    description: 'ZapToll prices: 5 credits to read a page, 10 for a web search or an SEC filer, 3 for a stock quote or a crypto market pulse, and free balance checks. 1 credit = $0.001.',
     path: '/pricing',
     body: `<h1>Pricing</h1>
 <p>Prepaid credits. 1 credit = $0.001. No monthly minimum and no seats. You pay the posted price of a successful call. If the upstream fails, the credits are refunded. If the balance cannot cover the call, the API returns 402 and the balance stays the same.</p>
@@ -292,9 +292,9 @@ function pageSearch() {
   return landing({
     path: '/web-search-api-for-ai-agents',
     title: 'Web search API for AI agents | ZapToll',
-    description: 'Search the web from Claude, Cursor, or any MCP client. Title, URL, and snippet for up to 10 results. 5 credits per search, prepaid, no monthly minimum.',
+    description: 'Search the web from Claude, Cursor, or any MCP client. Title, URL, and snippet for up to 10 results. 10 credits ($0.01) per search, prepaid, no monthly minimum.',
     heading: 'Web search API for AI agents',
-    lede: 'web_search takes a query and returns up to 10 clean results, each with a title, URL, and snippet. You pay 5 credits ($0.005) when the search succeeds. A search that errors or finds nothing is not charged.',
+    lede: 'web_search takes a query and returns up to 10 clean results, each with a title, URL, and snippet. You pay 10 credits ($0.010) when the search succeeds. A search that errors or finds nothing is not charged.',
     body: `<p>Use it when you do not have a URL yet. Pass a result URL to <code>web_read</code> to get the full page as Markdown. Results are cached for 60 seconds, so a repeated query is fast.</p>
 <pre class="snippet">curl -s "${ORIGIN}/v1/web/search?q=model+context+protocol&amp;count=5" \\
   -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>
