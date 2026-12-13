@@ -462,7 +462,10 @@ export function createApp(overrides = {}) {
           requestId,
           idempotencyKey: readIdempotency(req),
           spec: { credits: PRICES.webSearch.credits, endpoint: PRICES.webSearch.path, method: 'GET', fingerprint: search },
-          exec: () => webSearch(search, upstreamFetch, providerConfigFromProcessEnv()),
+          exec: async () => {
+            const { charge_free: _free, ...out } = await webSearch(search, upstreamFetch, providerConfigFromProcessEnv());
+            return out;
+          },
         });
         send(result.status, result.body, result.headers);
         return;

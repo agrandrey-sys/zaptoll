@@ -184,6 +184,8 @@ test('web_search falls back to the keyless provider with an honest note, and doe
   const out = await mcpCall(call, headers, 'web_search', { query: 'model context protocol' });
   assert.equal(out.payload.provider, 'wikipedia');
   assert.match(out.payload.note, /encyclopedia/i);
+  assert.equal(out.payload.credits_charged, 0);
+  assert.equal(out.payload.charge_free, undefined);
   assert.equal(out.payload.results[0].url, 'https://en.wikipedia.org/wiki/Model_Context_Protocol');
   assert.equal(out.payload.results[0].snippet, 'The Model protocol');
 
@@ -195,7 +197,7 @@ test('web_search falls back to the keyless provider with an honest note, and doe
   const bad = await call('/v1/web/search?q=a', { headers });
   assert.equal(bad.status, 400);
   const wallet = await call('/v1/wallet', { headers });
-  assert.equal(wallet.json.balance_credits, 4995);
+  assert.equal(wallet.json.balance_credits, 5000, 'the Wikipedia fallback is free');
 });
 
 test('web_search and stock_quote need a key and are priced in /v1/pricing', async () => {
@@ -206,4 +208,21 @@ test('web_search and stock_quote need a key and are priced in /v1/pricing', asyn
   const tools = Object.fromEntries(pricing.json.tools.map((t) => [t.id, t.credits]));
   assert.equal(tools['web.search'], 5);
   assert.equal(tools['stock.quote'], 3);
+});
+
+test('a Tavily quota or 429 error falls back to Wikipedia and charges 0', async () => {
+  for (const status of [429, 432]) {
+    const fetchImpl = async (url, init) => {
+      const u = new URL(url);
+      if (u.hostname === 'api.tavily.com') return new Response('{"detail":{"error":"usage limit"}}', { status });
+      return makeFetch()(url, init);
+    };
+    const { call, headers } = await setup({ TAVILY_API_KEY: 'tvly-test-key' }, fetchImpl);
+    const out = await mcpCall(call, headers, 'web_search', { query: 'best mcp servers for finance' });
+    assert.equal(out.isError, false);
+    assert.equal(out.payload.provider, 'wikipedia');
+    assert.equal(out.payload.credits_charged, 0);
+    const wallet = await call('/v1/wallet', { headers });
+    assert.equal(wallet.json.balance_credits, 5000);
+  }
 });

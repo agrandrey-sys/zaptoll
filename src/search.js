@@ -53,7 +53,8 @@ async function tavily({ query, count }, fetchImpl, key) {
   const data = await fetchJson('https://api.tavily.com/search', fetchImpl, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({ query, max_results: count, search_depth: 'basic', include_answer: false }),
+    // basic depth = 1 Tavily credit per search (advanced costs 2). No answer, images, or raw content.
+    body: JSON.stringify({ query, max_results: count, search_depth: 'basic', include_answer: false, include_images: false, include_raw_content: false }),
   });
   return shape((data?.results || []).map((r) => ({ title: r.title, url: r.url, snippet: r.content })), count);
 }
@@ -115,7 +116,7 @@ export async function webSearch(args, fetchImpl, config = {}) {
   for (const id of searchProviderOrder(config)) {
     const cacheKey = `search:${id}:${count}:${query.toLowerCase()}`;
     const cached = cacheGet(cacheKey);
-    if (cached) return { ...cached, cached: true };
+    if (cached) return id === 'wikipedia' ? { ...cached, cached: true, charge_free: true } : { ...cached, cached: true };
     try {
       const results = id === 'wikipedia'
         ? await wikipedia({ query, count }, fetchImpl)
@@ -129,11 +130,12 @@ export async function webSearch(args, fetchImpl, config = {}) {
         provider: id,
         results,
         result_count: results.length,
-        ...(id === 'wikipedia' ? { note: 'Only the keyless encyclopedia index (Wikipedia) was available for this call; general web coverage needs a search provider key on the server.' } : {}),
+        ...(id === 'wikipedia' ? { note: 'The web search provider was unavailable, so this came from the keyless encyclopedia index (Wikipedia) and was not charged.' } : {}),
         as_of: new Date().toISOString(),
       };
       cacheSet(cacheKey, body, SEARCH_TTL_MS);
-      return body;
+      // The Wikipedia fallback is free: metered() refunds a result that carries charge_free.
+      return id === 'wikipedia' ? { ...body, charge_free: true } : body;
     } catch (err) {
       lastError = err;
     }

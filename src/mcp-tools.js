@@ -355,7 +355,7 @@ export const MCP_TOOLS = [
   {
     name: 'web_search',
     title: 'Search the web for pages',
-    description: `Search the web for a query and return up to 10 results, each with a title, URL, and short snippet. Use it when you do not yet have a URL and need to find pages, news, docs, or sources. Do not use it to read the text of a page you already have (web_read), for stock prices (stock_quote), crypto prices (market_pulse), SEC filings (records_entity), or the credit balance (wallet_balance). Results come from a hosted search provider and are cached for 60 seconds. Price: ${priceLabel(PRICES.webSearch.credits)} on success. A query with no results returns an error and is not charged. ${balanceNote} ${authNote} The JSON result matches outputSchema.`,
+    description: `Search the web for a query and return up to 10 results, each with a title, URL, and short snippet. Use it when you do not yet have a URL and need to find pages, news, docs, or sources. Do not use it to read the text of a page you already have (web_read), for stock prices (stock_quote), crypto prices (market_pulse), SEC filings (records_entity), or the credit balance (wallet_balance). Results come from a hosted search provider and are cached for 60 seconds. Price: ${priceLabel(PRICES.webSearch.credits)} on success. A query with no results returns an error and is not charged. If the search provider is unavailable, results come from a free Wikipedia fallback (credits_charged 0, see note). ${balanceNote} ${authNote} The JSON result matches outputSchema.`,
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,

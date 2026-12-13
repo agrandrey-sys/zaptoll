@@ -208,8 +208,23 @@ async function metered(ctx, spec, exec) {
     });
   }
   try {
-    const produced = await exec();
+    const { charge_free: chargeFree, ...produced } = await exec();
     const latency = Date.now() - started;
+    if (chargeFree === true) {
+      const balance = await ctx.billing.refund({
+        keyId: ctx.key.id,
+        credits: spec.credits,
+        ledgerId: decision.ledgerId,
+        status: 200,
+        latencyMs: latency,
+        meta: { refunded: true, reason: 'free_fallback' },
+      });
+      return {
+        status: 200,
+        body: { ...produced, credits_charged: 0, balance_credits: balance, balance_usd: creditsToUsd(balance), latency_ms: latency, request_id: ctx.requestId },
+        headers: { 'x-credits-charged': '0', 'x-credits-balance': String(balance) },
+      };
+    }
     const payload = {
       ...produced,
       credits_charged: spec.credits,
