@@ -64,6 +64,7 @@ function layout({ title, description, path, body }) {
     <a href="/terms">Terms</a>
     <a href="mailto:${SUPPORT}">${SUPPORT}</a>
     <span>${esc(OPERATOR)}</span>
+    <a class="glama-badge" href="https://glama.ai/mcp/connectors/com.zaptoll/mcp" rel="noopener"><img src="https://glama.ai/mcp/connectors/com.zaptoll/mcp/badges/score.svg" alt="ZapToll MCP server score on Glama" height="20" loading="lazy"><span>Listed on Glama</span></a>
   </footer>
 </body>
 </html>`;

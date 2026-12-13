@@ -380,6 +380,12 @@ async function runMarket(ctx, assets, ticker) {
   return { crypto: crypto.assets, equity, warnings, as_of: new Date().toISOString() };
 }
 
+const GLAMA_CLAIM_PATHS = new Set(['/.well-known/glama.json', '/mcp/.well-known/glama.json']);
+const DEFAULT_GLAMA_CLAIM = Object.freeze({
+  $schema: 'https://glama.ai/mcp/schemas/connector.json',
+  claim: 'glama_claim_Dr8el_v7D0qYyphx-Zc4LEYyG9hi_TQE',
+});
+
 export async function handleRequest(request, env = {}, deps = {}) {
   const requestId = newEdgeId('req');
   const config = configFromEnv(env);
@@ -398,6 +404,20 @@ export async function handleRequest(request, env = {}, deps = {}) {
 
   try {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if ((request.method === 'GET' || request.method === 'HEAD') && GLAMA_CLAIM_PATHS.has(url.pathname)) {
+      // Glama ownership claim (public token). GLAMA_CLAIM_JSON overrides the built-in claim.
+      let claim = DEFAULT_GLAMA_CLAIM;
+      const rawClaim = String(env.GLAMA_CLAIM_JSON || '').trim();
+      if (rawClaim) {
+        try { claim = JSON.parse(rawClaim); } catch { claim = null; }
+      }
+      const found = claim !== null && typeof claim === 'object';
+      const payload = found ? claim : { error: { type: 'not_found', code: 'glama_claim_not_configured', message: 'No Glama claim is published.' } };
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify(payload, null, 2), {
+        status: found ? 200 : 404,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': found ? 'public, max-age=300' : 'no-store', ...CORS },
+      });
+    }
 
     if (request.method === 'GET' && (url.pathname === '/health' || url.pathname === '/healthz')) {
       return jsonResponse({ ok: true, service: 'zaptoll', version: VERSION, runtime: 'cloudflare-workers' }, 200, { 'x-request-id': requestId });

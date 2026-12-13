@@ -242,6 +242,8 @@ footer {
   font-size: 12px;
 }
 footer a { color: var(--muted); }
+footer .glama-badge { display: inline-flex; align-items: center; gap: 6px; }
+footer .glama-badge img { height: 20px; width: auto; display: block; }
 
 @media (max-width: 840px) {
   html { scroll-padding-top: 148px; }

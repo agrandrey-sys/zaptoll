@@ -214,3 +214,25 @@ test('node server serves the same discovery routes and homepage', async () => {
     await ctx.close();
   }
 });
+
+test('homepage and site pages link to the Glama listing', async () => {
+  const home = await workerCall('/');
+  assert.match(home.text, /glama\.ai\/mcp\/connectors\/com\.zaptoll\/mcp/);
+  assert.match(home.text, /Listed on Glama/);
+  const docs = await workerCall('/docs');
+  assert.match(docs.text, /badges\/score\.svg/);
+});
+
+test('Glama claim is served at both well-known paths ahead of MCP', async () => {
+  for (const p of ['/.well-known/glama.json', '/mcp/.well-known/glama.json']) {
+    const res = await handleRequest(new Request('https://zaptoll.com' + p), workerEnv(createMemoryD1()));
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), {
+      $schema: 'https://glama.ai/mcp/schemas/connector.json',
+      claim: 'glama_claim_Dr8el_v7D0qYyphx-Zc4LEYyG9hi_TQE',
+    });
+  }
+  const env = { ...workerEnv(createMemoryD1()), GLAMA_CLAIM_JSON: '{"maintainers":["agrandrey-sys"]}' };
+  const over = await handleRequest(new Request('https://zaptoll.com/.well-known/glama.json'), env);
+  assert.deepEqual(await over.json(), { maintainers: ['agrandrey-sys'] });
+});
