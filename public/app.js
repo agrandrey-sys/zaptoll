@@ -51,6 +51,12 @@ function snippets() {
 curl "${origin}/v1/market/pulse?assets=BTC,ETH,SOL&ticker=AAPL" \\
   -H "Authorization: Bearer ${key}"
 
+curl "${origin}/v1/web/search?q=model+context+protocol&count=5" \\
+  -H "Authorization: Bearer ${key}"
+
+curl "${origin}/v1/stocks/quote?tickers=AAPL,MSFT" \\
+  -H "Authorization: Bearer ${key}"
+
 curl "${origin}/v1/records/entity?q=Apple%20Inc" \\
   -H "Authorization: Bearer ${key}"`,
     python: `import requests
@@ -346,6 +352,12 @@ document.querySelectorAll('[data-panel]').forEach((form) => {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ url: $('web-url').value.trim() }),
       });
+    } else if (panel === 'search') {
+      const params = new URLSearchParams({ q: $('search-q').value.trim() });
+      runTool('Web search', '/v1/web/search?' + params, { method: 'GET' });
+    } else if (panel === 'stocks') {
+      const params = new URLSearchParams({ tickers: $('stock-tickers').value.trim() });
+      runTool('Stock quote', '/v1/stocks/quote?' + params, { method: 'GET' });
     } else if (panel === 'market') {
       const params = new URLSearchParams();
       if ($('market-assets').value.trim()) params.set('assets', $('market-assets').value.trim());

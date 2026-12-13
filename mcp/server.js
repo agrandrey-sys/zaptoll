@@ -68,6 +68,17 @@ async function callTool(name, args = {}) {
     const qs = params.toString();
     return { content: [{ type: 'text', text: JSON.stringify(await callApi(`/v1/market/pulse${qs ? `?${qs}` : ''}`), null, 2) }], isError: false };
   }
+  if (name === 'web_search') {
+    if (!args.query || typeof args.query !== 'string') return toolError('query is required.');
+    const params = new URLSearchParams({ q: args.query });
+    if (args.count != null) params.set('count', String(args.count));
+    return { content: [{ type: 'text', text: JSON.stringify(await callApi('/v1/web/search?' + params), null, 2) }], isError: false };
+  }
+  if (name === 'stock_quote') {
+    if (!args.tickers) return toolError('tickers is required, for example AAPL,MSFT.');
+    const params = new URLSearchParams({ tickers: Array.isArray(args.tickers) ? args.tickers.join(',') : String(args.tickers) });
+    return { content: [{ type: 'text', text: JSON.stringify(await callApi('/v1/stocks/quote?' + params), null, 2) }], isError: false };
+  }
   if (name === 'records_entity') {
     const params = new URLSearchParams();
     if (args.q) params.set('q', String(args.q));
@@ -96,7 +107,7 @@ async function handleMessage(message) {
     reply({
       protocolVersion: PROTOCOL_VERSIONS.has(requested) ? requested : '2024-11-05',
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'zaptoll', version: '1.0.0' },
+      serverInfo: { name: 'zaptoll', version: '1.1.0' },
     });
     return;
   }

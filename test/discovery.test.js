@@ -35,7 +35,7 @@ async function workerCall(pathname, { method = 'GET' } = {}) {
 }
 
 test('MCP tool definitions carry titles, annotations, and full schemas', () => {
-  assert.deepEqual(MCP_TOOLS.map((tool) => tool.name).sort(), ['market_pulse', 'records_entity', 'wallet_balance', 'web_read']);
+  assert.deepEqual(MCP_TOOLS.map((tool) => tool.name).sort(), ['market_pulse', 'records_entity', 'stock_quote', 'wallet_balance', 'web_read', 'web_search']);
   for (const tool of MCP_TOOLS) {
     assert.notEqual(tool.title, tool.name);
     assert.ok(tool.title.length > tool.name.length);
@@ -97,7 +97,7 @@ test('worker tools/list returns the shared definitions and GET /mcp is 405', asy
 test('worker serves docs, policies, discovery files, and icons', async () => {
   const home = await workerCall('/');
   assert.equal(home.status, 200);
-  assert.match(home.text, /ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data/);
+  assert.match(home.text, /ZapToll: Pay-per-call MCP server for web search, stocks, crypto &amp; SEC data/);
   assert.match(home.text, /name="description"/);
   assert.match(home.text, /rel="canonical" href="https:\/\/zaptoll.com\/"/);
   assert.match(home.text, /property="og:title"/);
@@ -114,7 +114,7 @@ test('worker serves docs, policies, discovery files, and icons', async () => {
   const docs = await workerCall('/docs');
   assert.equal(docs.status, 200);
   assert.match(docs.headers.get('content-type'), /text\/html/);
-  for (const name of ['web_read', 'market_pulse', 'records_entity', 'wallet_balance']) {
+  for (const name of ['web_read', 'web_search', 'stock_quote', 'market_pulse', 'records_entity', 'wallet_balance']) {
     assert.match(docs.text, new RegExp(name));
   }
   assert.match(docs.text, /Claude/);
@@ -136,7 +136,7 @@ test('worker serves docs, policies, discovery files, and icons', async () => {
   assert.match(terms.text, /prepaid/);
   assert.match(terms.text, /support@zaptoll.com/);
 
-  for (const path of ['/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp']) {
+  for (const path of ['/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp']) {
     const page = await workerCall(path);
     assert.equal(page.status, 200, path);
     assert.match(page.headers.get('content-type'), /text\/html/);

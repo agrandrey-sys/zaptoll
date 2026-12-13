@@ -318,7 +318,7 @@ test('streamable HTTP MCP lists tools and charges for a call', async () => {
     method: 'POST',
     body: { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
   });
-  assert.deepEqual(listed.json.result.tools.map((tool) => tool.name).sort(), ['market_pulse', 'records_entity', 'wallet_balance', 'web_read']);
+  assert.deepEqual(listed.json.result.tools.map((tool) => tool.name).sort(), ['market_pulse', 'records_entity', 'stock_quote', 'wallet_balance', 'web_read', 'web_search']);
   const called = await call(db, '/mcp', {
     method: 'POST',
     headers: { authorization: `Bearer ${created.json.api_key}` },

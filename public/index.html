@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data</title>
-  <meta name="description" content="Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <title>ZapToll: Pay-per-call MCP server for web search, stocks, crypto &amp; SEC data</title>
+  <meta name="description" content="Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
   <link rel="canonical" href="https://zaptoll.com/">
-  <meta property="og:title" content="ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data">
-  <meta property="og:description" content="Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <meta property="og:title" content="ZapToll: Pay-per-call MCP server for web search, stocks, crypto &amp; SEC data">
+  <meta property="og:description" content="Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
   <meta property="og:url" content="https://zaptoll.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="ZapToll">
   <meta property="og:image" content="https://zaptoll.com/icon.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data">
-  <meta name="twitter:description" content="Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <meta name="twitter:description" content="Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
   <meta name="twitter:image" content="https://zaptoll.com/icon.png">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -26,7 +26,7 @@
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Web",
       "url": "https://zaptoll.com/",
-      "description": "Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. Prepaid credits, no monthly minimum.",
+      "description": "Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. Prepaid credits, no monthly minimum.",
       "image": "https://zaptoll.com/icon.png",
       "offers": {
         "@type": "Offer",
@@ -126,6 +126,18 @@
           <p>Fetches a public URL, strips scripts and boilerplate, and returns Markdown, title, description, links, and word count. Blocks loopback, link-local, and private addresses.</p>
         </article>
         <article>
+          <p class="tool">GET /v1/web/search</p>
+          <p class="amount"><span>5</span> credits</p>
+          <p class="usd-line">$0.005</p>
+          <p>Web search for agents: up to 10 results, each with a title, URL, and snippet. Cached for 60 seconds. Failed or empty searches are not charged.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/stocks/quote</p>
+          <p class="amount"><span>3</span> credits</p>
+          <p class="usd-line">$0.003</p>
+          <p>Delayed US stock quotes for up to 5 tickers: price, change, day high and low, volume, and timestamp. Not investment advice.</p>
+        </article>
+        <article>
           <p class="tool">GET /v1/market/pulse</p>
           <p class="amount"><span>3</span> credits</p>
           <p class="usd-line">$0.003</p>
@@ -147,6 +159,8 @@
       </div>
       <div class="tabs" role="tablist">
         <button type="button" class="tab active" data-tab="web" role="tab" aria-selected="true">Web read</button>
+        <button type="button" class="tab" data-tab="search" role="tab" aria-selected="false">Web search</button>
+        <button type="button" class="tab" data-tab="stocks" role="tab" aria-selected="false">Stock quote</button>
         <button type="button" class="tab" data-tab="market" role="tab" aria-selected="false">Market pulse</button>
         <button type="button" class="tab" data-tab="records" role="tab" aria-selected="false">Entity records</button>
       </div>
@@ -156,6 +170,16 @@
             <label for="web-url">Public URL</label>
             <input id="web-url" value="https://example.com" spellcheck="false">
             <button type="submit">Read page · 5 credits</button>
+          </form>
+          <form id="panel-search" data-panel="search" hidden>
+            <label for="search-q">Search query</label>
+            <input id="search-q" value="model context protocol" spellcheck="false">
+            <button type="submit">Search · 5 credits</button>
+          </form>
+          <form id="panel-stocks" data-panel="stocks" hidden>
+            <label for="stock-tickers">US tickers <span>up to 5</span></label>
+            <input id="stock-tickers" value="AAPL,MSFT" spellcheck="false">
+            <button type="submit">Get quotes · 3 credits</button>
           </form>
           <form id="panel-market" data-panel="market" hidden>
             <label for="market-assets">Crypto symbols</label>

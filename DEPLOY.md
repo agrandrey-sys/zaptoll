@@ -41,6 +41,11 @@ Sandbox credits are off in production. Card and USDC top-ups need secrets (they 
 npx wrangler secret put STRIPE_SECRET_KEY
 npx wrangler secret put STRIPE_WEBHOOK_SECRET
 npx wrangler secret put USDC_WEBHOOK_SECRET
+# Optional data providers: web_search uses the first key set, stock_quote falls back to Finnhub if Yahoo fails
+npx wrangler secret put TAVILY_API_KEY
+npx wrangler secret put SERPER_API_KEY
+npx wrangler secret put BRAVE_API_KEY
+npx wrangler secret put FINNHUB_API_KEY
 npx wrangler secret put USDC_SOLANA_DEPOSIT_ADDRESS
 ```
 

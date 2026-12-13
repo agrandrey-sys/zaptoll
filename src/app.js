@@ -8,6 +8,8 @@ import { assertEntityQuery } from './edgar.js';
 import { errorType, HttpError } from './errors.js';
 import { hashKey, newId } from './ids.js';
 import { cryptoPulse } from './market.js';
+import { parseSearchArgs, webSearch } from './search.js';
+import { parseTickers, stockQuotes } from './quotes.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
 import { renderSite } from './site.js';
 import { createProviders, providerStatus } from './providers.js';
@@ -17,6 +19,18 @@ import { verifyTimestampedHmac } from './signatures.js';
 import { defaultResolve, pinnedFetch, validatePublicUrl } from './ssrf.js';
 import { usdcTopupPayload } from './solana-usdc.js';
 import { createCheckoutSession } from './stripe.js';
+
+function providerConfigFromProcessEnv() {
+  const e = process.env;
+  return {
+    tavilyKey: e.TAVILY_API_KEY || '',
+    serperKey: e.SERPER_API_KEY || '',
+    braveKey: e.BRAVE_API_KEY || '',
+    searchProviders: e.SEARCH_PROVIDERS || '',
+    finnhubKey: e.FINNHUB_API_KEY || '',
+    stockProviders: e.STOCK_PROVIDERS || '',
+  };
+}
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const STATIC = {
@@ -436,6 +450,32 @@ export function createApp(overrides = {}) {
             fingerprint: { assets, ticker },
           },
           exec: () => runMarket(assets, ticker),
+        });
+        send(result.status, result.body, result.headers);
+        return;
+      }
+      if (req.method === 'GET' && pathName === '/v1/web/search') {
+        const key = requireKey();
+        const search = parseSearchArgs({ query: url.searchParams.get('q') || url.searchParams.get('query'), count: url.searchParams.get('count') });
+        const result = await billing.run({
+          key,
+          requestId,
+          idempotencyKey: readIdempotency(req),
+          spec: { credits: PRICES.webSearch.credits, endpoint: PRICES.webSearch.path, method: 'GET', fingerprint: search },
+          exec: () => webSearch(search, upstreamFetch, providerConfigFromProcessEnv()),
+        });
+        send(result.status, result.body, result.headers);
+        return;
+      }
+      if (req.method === 'GET' && pathName === '/v1/stocks/quote') {
+        const key = requireKey();
+        const tickers = parseTickers(url.searchParams.get('tickers') || url.searchParams.get('ticker') || '');
+        const result = await billing.run({
+          key,
+          requestId,
+          idempotencyKey: readIdempotency(req),
+          spec: { credits: PRICES.stockQuote.credits, endpoint: PRICES.stockQuote.path, method: 'GET', fingerprint: { tickers } },
+          exec: () => stockQuotes(tickers, upstreamFetch, providerConfigFromProcessEnv()),
         });
         send(result.status, result.body, result.headers);
         return;

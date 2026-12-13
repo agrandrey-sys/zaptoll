@@ -4,6 +4,8 @@ import { readPublicPageEdge } from './edge-read.js';
 import { resolveViaDoh, validateEdgeUrl } from './edge-ssrf.js';
 import { errorType, HttpError } from './errors.js';
 import { cryptoPulse } from './market.js';
+import { parseSearchArgs, webSearch } from './search.js';
+import { parseTickers, stockQuotes } from './quotes.js';
 import { assertEntityQuery } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
 import { createProviders } from './providers.js';
@@ -60,6 +62,12 @@ function configFromEnv(env) {
     usdcSolanaAddress: env.USDC_SOLANA_DEPOSIT_ADDRESS || '',
     usdcBaseAddress: env.USDC_BASE_DEPOSIT_ADDRESS || '',
     secUserAgent: env.SEC_USER_AGENT || 'ZapToll admin@zaptoll.com',
+    tavilyKey: env.TAVILY_API_KEY || '',
+    serperKey: env.SERPER_API_KEY || '',
+    braveKey: env.BRAVE_API_KEY || '',
+    searchProviders: env.SEARCH_PROVIDERS || '',
+    finnhubKey: env.FINNHUB_API_KEY || '',
+    stockProviders: env.STOCK_PROVIDERS || '',
     publicUrl: (env.ZAPTOLL_PUBLIC_URL || '').replace(/\/$/, ''),
   };
 }
@@ -336,6 +344,22 @@ async function handleMcp(request, ctx) {
           method: 'GET',
           hash: await fingerprintHash({ assets, ticker }),
         }, () => runMarket(ctx, assets, ticker));
+      } else if (name === 'web_search') {
+        const search = parseSearchArgs({ query: args.query, count: args.count });
+        result = await metered(callCtx, {
+          credits: PRICES.webSearch.credits,
+          endpoint: PRICES.webSearch.path,
+          method: 'GET',
+          hash: await fingerprintHash(search),
+        }, () => webSearch(search, ctx.deps.fetchImpl, ctx.config));
+      } else if (name === 'stock_quote') {
+        const tickers = parseTickers(args.tickers);
+        result = await metered(callCtx, {
+          credits: PRICES.stockQuote.credits,
+          endpoint: PRICES.stockQuote.path,
+          method: 'GET',
+          hash: await fingerprintHash({ tickers }),
+        }, () => stockQuotes(tickers, ctx.deps.fetchImpl, ctx.config));
       } else if (name === 'records_entity') {
         const query = { q: String(args.q || '').trim(), cik: String(args.cik || '').trim(), ticker: String(args.ticker || '').trim() };
         assertEntityQuery(query);
@@ -600,6 +624,32 @@ export async function handleRequest(request, env = {}, deps = {}) {
         method: 'GET',
         hash: await fingerprintHash({ assets, ticker }),
       }, () => runMarket({ ...ctx, deps: { fetchImpl } }, assets, ticker));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/web/search') {
+      const key = await requireKey(request, billing, config);
+      const search = parseSearchArgs({ query: url.searchParams.get('q') || url.searchParams.get('query'), count: url.searchParams.get('count') });
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.webSearch.credits,
+        endpoint: PRICES.webSearch.path,
+        method: 'GET',
+        hash: await fingerprintHash(search),
+      }, () => webSearch(search, fetchImpl, config));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/stocks/quote') {
+      const key = await requireKey(request, billing, config);
+      const tickers = parseTickers(url.searchParams.get('tickers') || url.searchParams.get('ticker') || '');
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.stockQuote.credits,
+        endpoint: PRICES.stockQuote.path,
+        method: 'GET',
+        hash: await fingerprintHash({ tickers }),
+      }, () => stockQuotes(tickers, fetchImpl, config));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/records/entity') {

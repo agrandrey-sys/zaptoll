@@ -85,6 +85,29 @@ export function buildOpenAPI(starterCredits) {
           responses: { '200': { description: 'Market pulse' }, '402': { description: 'Insufficient credits' } },
         },
       },
+      '/v1/web/search': {
+        get: {
+          summary: 'Web search',
+          description: `${pricing.tools[3].credits} credits ($${pricing.tools[3].usd}). Up to 10 results with title, URL, and snippet. Not charged when the search fails or finds nothing.`,
+          security: [{ bearer: [] }],
+          parameters: [
+            { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 2, maxLength: 400, examples: ['model context protocol servers'] }, description: 'Search query.' },
+            { name: 'count', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 10, default: 5 }, description: 'Number of results, 1 to 10.' },
+          ],
+          responses: { '200': { description: 'Results, credits charged, and remaining balance' }, '400': { description: 'Invalid query' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No results (not charged)' }, '503': { description: 'Provider rate limited (not charged)' } },
+        },
+      },
+      '/v1/stocks/quote': {
+        get: {
+          summary: 'Delayed US stock quotes',
+          description: `${pricing.tools[4].credits} credits ($${pricing.tools[4].usd}). One to five tickers. Quotes are delayed up to 15 minutes and cached for 30 seconds. Not investment advice.`,
+          security: [{ bearer: [] }],
+          parameters: [
+            { name: 'tickers', in: 'query', required: true, schema: { type: 'string', maxLength: 60, examples: ['AAPL,MSFT'] }, description: 'Comma-separated US tickers, at most 5.' },
+          ],
+          responses: { '200': { description: 'Quotes, credits charged, and remaining balance' }, '400': { description: 'Invalid ticker list' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No quote found (not charged)' }, '503': { description: 'Provider rate limited (not charged)' } },
+        },
+      },
       '/v1/records/entity': {
         get: {
           summary: 'Entity and filings lookup',

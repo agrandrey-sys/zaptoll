@@ -25,6 +25,20 @@ export const PRICES = {
     credits: 10,
     summary: 'Public company profile: address, SIC, and recent 10-K, 10-Q, 8-K, and Form 4 filings.',
   },
+  webSearch: {
+    id: 'web.search',
+    method: 'GET',
+    path: '/v1/web/search',
+    credits: 5,
+    summary: 'Web search: up to 10 results with title, URL, and snippet.',
+  },
+  stockQuote: {
+    id: 'stock.quote',
+    method: 'GET',
+    path: '/v1/stocks/quote',
+    credits: 3,
+    summary: 'Delayed US stock quotes: price, change, day range, volume, and timestamp for up to 5 tickers.',
+  },
 };
 
 export const MAX_GRANT_CREDITS = 10_000_000;

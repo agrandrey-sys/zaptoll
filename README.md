@@ -1,6 +1,6 @@
 # ZapToll
 
-**Pay-per-call web, crypto-price and SEC-filing data for AI agents, over MCP.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**Pay-per-call web, web search, stock quotes, crypto prices and SEC filings for AI agents, over MCP.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -16,6 +16,8 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | MCP tool | Price | What it does |
 | --- | --- | --- |
 | `web_read` | 5 credits ($0.005) | Fetch a public URL and return Markdown, title, description, links and word count |
+| `web_search` | 5 credits ($0.005) | Search the web: up to 10 results with title, URL and snippet |
+| `stock_quote` | 3 credits ($0.003) | Delayed US stock quotes for up to 5 tickers: price, change, day high/low, volume, timestamp |
 | `market_pulse` | 3 credits ($0.003) | USD prices for BTC, ETH, SOL or any Coinbase pair, plus an optional SEC ticker snapshot |
 | `records_entity` | 10 credits ($0.01) | Look up an SEC filer by name, CIK or ticker: addresses, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
 | `wallet_balance` | free | Read the credit balance of your key |
@@ -97,10 +99,27 @@ Pay-per-call tools for AI agents. Live at [zaptoll.com](https://zaptoll.com) and
 | Tool | Price | What you get |
 | --- | --- | --- |
 | `POST /v1/web/read` | 5 credits · $0.005 | Public URL → Markdown, title, description, links, word count |
+| `GET /v1/web/search` | 5 credits · $0.005 | Web search: title, URL, snippet for up to 10 results |
+| `GET /v1/stocks/quote` | 3 credits · $0.003 | Delayed US quotes for up to 5 tickers |
 | `GET /v1/market/pulse` | 3 credits · $0.003 | BTC/ETH/SOL (or any Coinbase USD pair) and an optional SEC ticker snapshot |
 | `GET /v1/records/entity` | 10 credits · $0.01 | SEC filer: address, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
 
-Upstream data is public and needs no third-party API key: the page itself, Coinbase Exchange, CoinGecko as a fallback, and SEC EDGAR.
+Upstream data: the page itself, Coinbase Exchange, CoinGecko as a fallback, SEC EDGAR, Yahoo Finance chart data for stock quotes (keyless; Finnhub is the optional fallback), and a pluggable search provider (see below). Quotes are delayed up to 15 minutes and are not investment advice.
+
+### Search and quote providers
+
+Both tools pick a provider from the environment (Worker secrets on Cloudflare), so no code change is needed to switch:
+
+| Variable | Used by | Notes |
+| --- | --- | --- |
+| `TAVILY_API_KEY` | `web_search` | Tavily free plan, 1,000 searches a month, no card |
+| `SERPER_API_KEY` | `web_search` | Serper free credits |
+| `BRAVE_API_KEY` | `web_search` | Brave Search API |
+| `SEARCH_PROVIDERS` | `web_search` | Optional order, for example `tavily,serper,brave` |
+| `FINNHUB_API_KEY` | `stock_quote` | Optional fallback when Yahoo Finance is unavailable (free key, no volume) |
+| `STOCK_PROVIDERS` | `stock_quote` | Optional order, for example `yahoo,finnhub` |
+
+With no search key set, `web_search` falls back to the keyless Wikipedia index and says so in the response. Quotes are cached for 30 seconds and searches for 60 seconds. A call that finds nothing or whose provider fails is refunded.
 
 ## Run it
 
@@ -159,7 +178,7 @@ From a checkout, drop this into Cursor or Claude Desktop (`mcp.json`). Paths can
 }
 ```
 
-Tools: `web_read`, `market_pulse`, `records_entity`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
+Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
 
 ## Environment
 

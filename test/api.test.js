@@ -33,7 +33,7 @@ test('static UI and pricing are served', async () => {
     const pricing = await (await fetch(`${ctx.base}/v1/pricing`)).json();
     assert.equal(pricing.credit_value_usd, '0.001');
     assert.equal(pricing.starter_grant.credits, 5000);
-    assert.deepEqual(pricing.tools.map((tool) => tool.credits), [5, 3, 10]);
+    assert.deepEqual(pricing.tools.map((tool) => tool.credits), [5, 3, 10, 5, 3]);
     const spec = await (await fetch(`${ctx.base}/openapi.json`)).json();
     assert.ok(spec.paths['/v1/web/read']);
     const config = await (await fetch(`${ctx.base}/v1/config`)).json();

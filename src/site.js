@@ -109,10 +109,10 @@ function pageDocs() {
 }`;
   return layout({
     title: 'ZapToll docs: MCP tools, REST, and client setup',
-    description: 'How to call ZapToll web_read, market_pulse, records_entity, and wallet_balance over MCP or REST. Connect Claude, Cursor, or any Streamable HTTP client.',
+    description: 'How to call ZapToll web_read, web_search, stock_quote, market_pulse, records_entity, and wallet_balance over MCP or REST. Connect Claude, Cursor, or any Streamable HTTP client.',
     path: '/docs',
     body: `<h1>Docs</h1>
-<p>ZapToll is a pay-per-call MCP server for public web pages, crypto prices, and SEC filings. One credit is $0.001. A new key starts with a starter grant (5,000 credits, $5.00, unless this deployment overrides it). Failed upstream calls are refunded. A call you cannot afford returns HTTP 402 and does not change the balance.</p>
+<p>ZapToll is a pay-per-call MCP server for public web pages, web search, delayed US stock quotes, crypto prices, and SEC filings. One credit is $0.001. A new key starts with a starter grant (5,000 credits, $5.00, unless this deployment overrides it). Failed upstream calls are refunded. A call you cannot afford returns HTTP 402 and does not change the balance.</p>
 <p>Create a key with <code>POST /v1/keys</code>. Send it as <code>Authorization: Bearer zt_live_…</code>. The homepage playground mints one in the browser so you can try a call without a form.</p>
 <p>The remote MCP endpoint is <code>POST ${ORIGIN}/mcp</code> (Streamable HTTP). <code>GET /mcp</code> returns 405 with <code>Allow: POST</code> because this server does not open an SSE stream on GET. <code>tools/list</code> does not require a key. <code>tools/call</code> does.</p>
 <h2>Tools</h2>
@@ -126,6 +126,12 @@ curl -s ${ORIGIN}/v1/web/read \\
   -d '{"url":"https://example.com","max_chars":8000}'
 
 curl -s "${ORIGIN}/v1/market/pulse?assets=BTC,ETH,SOL&amp;ticker=AAPL" \\
+  -H "Authorization: Bearer zt_live_YOUR_KEY"
+
+curl -s "${ORIGIN}/v1/web/search?q=model+context+protocol&amp;count=5" \\
+  -H "Authorization: Bearer zt_live_YOUR_KEY"
+
+curl -s "${ORIGIN}/v1/stocks/quote?tickers=AAPL,MSFT" \\
   -H "Authorization: Bearer zt_live_YOUR_KEY"
 
 curl -s "${ORIGIN}/v1/records/entity?q=Apple%20Inc" \\
@@ -159,13 +165,15 @@ function pagePricing(starterCredits) {
   const rows = [
     ['web_read', 'POST /v1/web/read', PRICES.webRead.credits, 'Public URL to Markdown.'],
     ['market_pulse', 'GET /v1/market/pulse', PRICES.market.credits, 'Crypto USD prices and an optional thin SEC snapshot.'],
+    ['web_search', 'GET /v1/web/search', PRICES.webSearch.credits, 'Web search: title, URL, and snippet for up to 10 results.'],
+    ['stock_quote', 'GET /v1/stocks/quote', PRICES.stockQuote.credits, 'Delayed US stock quotes for up to 5 tickers.'],
     ['records_entity', 'GET /v1/records/entity', PRICES.records.credits, 'SEC filer profile and recent filings.'],
     ['wallet_balance', 'GET /v1/wallet', 0, 'Credit balance. Free.'],
   ];
   const bodyRows = rows.map(([tool, path, credits, summary]) => `<tr><td><code>${esc(tool)}</code></td><td><code>${esc(path)}</code></td><td>${credits}</td><td>$${creditsToUsd(credits)}</td><td>${esc(summary)}</td></tr>`).join('');
   return layout({
     title: 'ZapToll pricing: pay per call, no monthly minimum',
-    description: 'ZapToll prices: 5 credits to read a page, 3 for a market pulse, 10 for an SEC filer, and free balance checks. 1 credit = $0.001.',
+    description: 'ZapToll prices: 5 credits to read a page or run a web search, 3 for a stock quote or a crypto market pulse, 10 for an SEC filer, and free balance checks. 1 credit = $0.001.',
     path: '/pricing',
     body: `<h1>Pricing</h1>
 <p>Prepaid credits. 1 credit = $0.001. No monthly minimum and no seats. You pay the posted price of a successful call. If the upstream fails, the credits are refunded. If the balance cannot cover the call, the API returns 402 and the balance stays the same.</p>
@@ -280,13 +288,41 @@ function pageCrypto() {
   });
 }
 
+function pageSearch() {
+  return landing({
+    path: '/web-search-api-for-ai-agents',
+    title: 'Web search API for AI agents | ZapToll',
+    description: 'Search the web from Claude, Cursor, or any MCP client. Title, URL, and snippet for up to 10 results. 5 credits per search, prepaid, no monthly minimum.',
+    heading: 'Web search API for AI agents',
+    lede: 'web_search takes a query and returns up to 10 clean results, each with a title, URL, and snippet. You pay 5 credits ($0.005) when the search succeeds. A search that errors or finds nothing is not charged.',
+    body: `<p>Use it when you do not have a URL yet. Pass a result URL to <code>web_read</code> to get the full page as Markdown. Results are cached for 60 seconds, so a repeated query is fast.</p>
+<pre class="snippet">curl -s "${ORIGIN}/v1/web/search?q=model+context+protocol&amp;count=5" \\
+  -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>
+<p>MCP name: <code>web_search</code>. Endpoint: <code>${ORIGIN}/mcp</code>.</p>`,
+  });
+}
+
+function pageStocks() {
+  return landing({
+    path: '/stock-quote-mcp',
+    title: 'Stock quote MCP for AI agents | ZapToll',
+    description: 'Delayed US stock quotes for MCP clients: price, change, day range, volume, and timestamp for up to 5 tickers. 3 credits per call.',
+    heading: 'Stock quote MCP',
+    lede: 'stock_quote returns price, change, percent change, open, day high and low, previous close, volume, and the market timestamp for up to five US tickers in one call. Quotes are delayed up to 15 minutes and cached for 30 seconds. They are not investment advice.',
+    body: `<p>Price: ${PRICES.stockQuote.credits} credits ($${creditsToUsd(PRICES.stockQuote.credits)}) per successful call, whatever the number of tickers. Unknown tickers come back as warnings. For crypto, use <code>market_pulse</code>. For a company's filings, use <code>records_entity</code>.</p>
+<pre class="snippet">curl -s "${ORIGIN}/v1/stocks/quote?tickers=AAPL,MSFT" \\
+  -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>
+<p>MCP name: <code>stock_quote</code>. Endpoint: <code>${ORIGIN}/mcp</code>.</p>`,
+  });
+}
+
 function serverCard() {
   return {
     $schema: 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
     name: 'com.zaptoll/mcp',
     title: 'ZapToll',
     version: VERSION,
-    description: 'Pay-per-call MCP server for public web pages, crypto prices, and SEC filings. Prepaid credits, no monthly minimum.',
+    description: 'Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, crypto prices, and SEC filings. Prepaid credits, no monthly minimum.',
     websiteUrl: ORIGIN,
     documentationUrl: `${ORIGIN}/docs`,
     privacyPolicyUrl: `${ORIGIN}/privacy`,
@@ -335,12 +371,14 @@ const HTML_PATHS = {
   '/sec-filings-api-for-ai-agents': pageSec,
   '/pay-per-call-web-scraping-mcp': pageScrape,
   '/crypto-price-mcp': pageCrypto,
+  '/web-search-api-for-ai-agents': pageSearch,
+  '/stock-quote-mcp': pageStocks,
 };
 
 function llmsTxt() {
   return `# ZapToll
 
-> Pay-per-call MCP server for public web pages, crypto prices, and SEC filings. Operated by ${OPERATOR}. 1 credit = $0.001. No monthly minimum. Support: ${SUPPORT}.
+> Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, crypto prices, and SEC filings. Operated by ${OPERATOR}. 1 credit = $0.001. No monthly minimum. Support: ${SUPPORT}.
 
 The MCP endpoint is POST ${ORIGIN}/mcp (Streamable HTTP). Send Authorization: Bearer zt_live_…. Create a key with POST ${ORIGIN}/v1/keys. GET /mcp returns 405 with Allow: POST.
 
@@ -356,6 +394,8 @@ The MCP endpoint is POST ${ORIGIN}/mcp (Streamable HTTP). Send Authorization: Be
 ## Tools
 
 - web_read: one public URL to Markdown. ${PRICES.webRead.credits} credits.
+- web_search: web search results (title, URL, snippet). ${PRICES.webSearch.credits} credits.
+- stock_quote: delayed US stock quotes for up to 5 tickers. ${PRICES.stockQuote.credits} credits.
 - market_pulse: crypto USD prices and an optional thin SEC snapshot. ${PRICES.market.credits} credits.
 - records_entity: SEC filer profile and recent filings. ${PRICES.records.credits} credits.
 - wallet_balance: credit balance for this key. Free.
@@ -365,11 +405,13 @@ The MCP endpoint is POST ${ORIGIN}/mcp (Streamable HTTP). Send Authorization: Be
 - [SEC filings API for AI agents](${ORIGIN}/sec-filings-api-for-ai-agents)
 - [Pay-per-call web scraping MCP](${ORIGIN}/pay-per-call-web-scraping-mcp)
 - [Crypto price MCP](${ORIGIN}/crypto-price-mcp)
+- [Web search API for AI agents](${ORIGIN}/web-search-api-for-ai-agents)
+- [Stock quote MCP](${ORIGIN}/stock-quote-mcp)
 `;
 }
 
 function sitemapXml() {
-  const paths = ['/', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/openapi.json', '/llms.txt'];
+  const paths = ['/', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/openapi.json', '/llms.txt'];
   const urls = paths.map((path) => `  <url><loc>${ORIGIN}${path}</loc><lastmod>2026-12-13</lastmod></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
