@@ -1,0 +1,68 @@
+# Deploy ZapToll on Cloudflare
+
+The Worker in `src/worker.js` serves the playground and the API. D1 (`zaptoll-db`, binding `DB`) stores keys, the usage ledger, and top-ups. `ZAPTOLL_ENV=production` turns the sandbox top-up off. The local Node server is unchanged and does not use these files.
+
+Custom domains in `wrangler.jsonc`:
+
+- `https://zaptoll.com` — docs and the live playground. Snippets use `location.origin`, so they call this host.
+- `https://api.zaptoll.com` — the same Worker, for agents that want a dedicated API host.
+- `POST https://zaptoll.com/mcp` — streamable HTTP MCP. Send `Authorization: Bearer zt_live_...`.
+
+`zaptoll.ai` can be added the same way (apex route, or a redirect to `zaptoll.com`) once that zone is on the same Cloudflare account.
+
+## One-shot setup
+
+From the repo root, logged into the Cloudflare account that owns the Registrar zones (`npx wrangler login`).
+
+`wrangler.jsonc` already points at D1 database `zaptoll-db` (`ac5b3533-79f4-4e06-b46b-a6869a8b9353`). The minutely cron `* * * * *` is declared there for the Solana USDC watcher.
+
+```bash
+npx wrangler d1 migrations apply zaptoll-db --remote
+npx wrangler deploy
+```
+
+`wrangler deploy` publishes the Worker and attaches `zaptoll.com` and `api.zaptoll.com`. Cloudflare issues the certificates. No other host is required.
+
+Confirm:
+
+```bash
+curl -s https://zaptoll.com/health
+curl -s https://api.zaptoll.com/v1/pricing
+curl -s https://zaptoll.com/v1/keys -H 'content-type: application/json' -d '{"label":"first"}'
+```
+
+The key starts with `zt_live_` and has 5,000 credits.
+
+## Secrets
+
+Sandbox credits are off in production. Card and USDC top-ups need secrets (they are not in `wrangler.jsonc`):
+
+```bash
+npx wrangler secret put STRIPE_SECRET_KEY
+npx wrangler secret put STRIPE_WEBHOOK_SECRET
+npx wrangler secret put USDC_WEBHOOK_SECRET
+npx wrangler secret put USDC_SOLANA_DEPOSIT_ADDRESS
+```
+
+`USDC_SOLANA_DEPOSIT_ADDRESS` is the Solana wallet that receives USDC. With it set, the cron in `wrangler.jsonc` (`* * * * *`) polls Solana every minute and credits a key when the SPL Memo contains that key’s id. Each run reads the 20 newest confirmed or finalized signatures on that wallet and on its USDC token account. No third-party watcher is required. Optional: `npx wrangler secret put SOLANA_RPC_URL` if you do not want the public mainnet endpoint `https://api.mainnet-beta.solana.com`.
+
+`compatibility_flags` includes `fetch_redirect_error` next to `nodejs_compat`. Production needs that flag so `fetch(..., { redirect: 'error' })` does not surface as a 502.
+
+Agents top up with `GET /v1/billing/usdc` (`Authorization: Bearer zt_live_…`). The body has the deposit address, mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, and `memo` (the key id). Send USDC on Solana with that memo. $0.50 to $5,000 becomes 1,000 credits per $1.00. The same `solana:<signature>` payment cannot be applied twice.
+
+Point Stripe at `https://api.zaptoll.com/v1/billing/stripe/webhook`.
+
+External USDC deposits (including Base) still POST to `https://api.zaptoll.com/v1/billing/usdc/webhook` with `X-Zaptoll-Signature: t=<unix>,v1=<hex hmac-sha256 of "${t}.${rawBody}">`. A Solana webhook for a signature the cron already booked returns `duplicate: true`.
+
+## Local Worker preview
+
+```bash
+npx wrangler d1 migrations apply zaptoll-db --local
+npx wrangler dev
+```
+
+`--local` uses a SQLite file under `.wrangler/` and does not set `ZAPTOLL_ENV=production` unless you put that in `.dev.vars`. Omit `ZAPTOLL_ENV` there if you want the sandbox button.
+
+## What stays on Node
+
+`npm start` is still the Node 22 server on port 8787 with `./data/zaptoll.sqlite`. `npm test` runs those tests and the Worker tests. The Worker tests drive `handleRequest` against an in-memory D1 mock that executes `migrations/0001_init.sql` on Node's `node:sqlite`, so the production SQL is what the tests run.

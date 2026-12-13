@@ -1,0 +1,211 @@
+import { HttpError } from './errors.js';
+import { MAX_BALANCE_CREDITS } from './prices.js';
+import { newEdgeApiKey, newEdgeId } from './edge-crypto.js';
+
+function isUnique(err) {
+  return /UNIQUE constraint failed/i.test(err?.message || '');
+}
+
+export function createEdgeBilling(db) {
+  async function batch(statements) {
+    return db.batch(statements);
+  }
+
+  return {
+    async createKey({ label, starterCredits, requestId }) {
+      const key = await newEdgeApiKey();
+      const id = newEdgeId('key');
+      const now = new Date().toISOString();
+      const ledgerId = newEdgeId('led');
+      await batch([
+        db.prepare(`
+          INSERT INTO api_keys (id, label, key_hash, key_prefix, balance_credits, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).bind(id, label, key.keyHash, key.keyPrefix, starterCredits, now),
+        db.prepare(`
+          INSERT INTO ledger (
+            id, key_id, timestamp, endpoint, method, status, latency_ms,
+            credits_charged, balance_after, request_id, entry_type, meta
+          ) VALUES (?, ?, ?, '/v1/keys', 'POST', 200, 0, ?, ?, ?, 'grant', ?)
+        `).bind(
+          ledgerId,
+          id,
+          now,
+          -starterCredits,
+          starterCredits,
+          requestId,
+          JSON.stringify({ starter: true, credits_added: starterCredits }),
+        ),
+      ]);
+      return {
+        api_key: key.raw,
+        key_id: id,
+        key_prefix: key.keyPrefix,
+        label,
+        balance_credits: starterCredits,
+        created_at: now,
+      };
+    },
+
+    async getKeyByHash(keyHash) {
+      return db.prepare(`
+        SELECT id, label, key_prefix, key_hash, balance_credits, created_at, last_used_at
+        FROM api_keys WHERE key_hash = ?
+      `).bind(keyHash).first();
+    },
+
+    async listUsage(keyId, limit) {
+      const rows = await db.prepare(`
+        SELECT id, timestamp, endpoint, method, status, latency_ms, credits_charged,
+               balance_after, request_id, entry_type, meta
+        FROM ledger WHERE key_id = ?
+        ORDER BY timestamp DESC, id DESC
+        LIMIT ?
+      `).bind(keyId, limit).all();
+      return (rows.results || []).map((row) => ({
+        ...row,
+        meta: row.meta ? JSON.parse(row.meta) : null,
+      }));
+    },
+
+    async findIdempotency(keyId, idemKey) {
+      return db.prepare(`
+        SELECT endpoint, request_hash, status, response_json, created_at
+        FROM idempotency WHERE key_id = ? AND idem_key = ?
+      `).bind(keyId, idemKey).first();
+    },
+
+    async charge({ keyId, credits, endpoint, method, requestId }) {
+      const now = new Date().toISOString();
+      const ledgerId = newEdgeId('led');
+      const results = await batch([
+        db.prepare(`
+          UPDATE api_keys
+          SET balance_credits = balance_credits - ?1, last_used_at = ?2
+          WHERE id = ?3 AND balance_credits >= ?1
+          RETURNING balance_credits
+        `).bind(credits, now, keyId),
+        db.prepare(`
+          INSERT INTO ledger (
+            id, key_id, timestamp, endpoint, method, status, latency_ms,
+            credits_charged, balance_after, request_id, entry_type, meta
+          )
+          SELECT ?1, ?2, ?3, ?4, ?5, 102, 0, ?6,
+                 (SELECT balance_credits FROM api_keys WHERE id = ?2),
+                 ?7, 'usage', NULL
+          WHERE changes() > 0
+        `).bind(ledgerId, keyId, now, endpoint, method, credits, requestId),
+      ]);
+      const updated = results[0]?.results?.[0];
+      if (!updated) {
+        const balance = await db.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').bind(keyId).first();
+        await db.prepare(`
+          INSERT INTO ledger (
+            id, key_id, timestamp, endpoint, method, status, latency_ms,
+            credits_charged, balance_after, request_id, entry_type, meta
+          ) VALUES (?, ?, ?, ?, ?, 402, 0, 0, ?, ?, 'usage', ?)
+        `).bind(
+          newEdgeId('led'),
+          keyId,
+          now,
+          endpoint,
+          method,
+          balance?.balance_credits ?? 0,
+          requestId,
+          JSON.stringify({ credits_required: credits }),
+        ).run();
+        return { type: 'insufficient', balance: balance?.balance_credits ?? 0 };
+      }
+      return { type: 'charged', balance: updated.balance_credits, ledgerId };
+    },
+
+    async finalize({ ledgerId, status, latencyMs }) {
+      await db.prepare('UPDATE ledger SET status = ?, latency_ms = ? WHERE id = ?')
+        .bind(status, latencyMs, ledgerId)
+        .run();
+    },
+
+    async saveIdempotency({ keyId, idemKey, endpoint, requestHash, status, responseJson }) {
+      try {
+        await db.prepare(`
+          INSERT INTO idempotency (key_id, idem_key, endpoint, request_hash, status, response_json, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).bind(keyId, idemKey, endpoint, requestHash, status, responseJson, new Date().toISOString()).run();
+      } catch (err) {
+        if (!isUnique(err)) throw err;
+      }
+    },
+
+    async refund({ keyId, credits, ledgerId, status, latencyMs, meta }) {
+      const results = await batch([
+        db.prepare(`
+          UPDATE api_keys SET balance_credits = balance_credits + ?1 WHERE id = ?2
+          RETURNING balance_credits
+        `).bind(credits, keyId),
+        db.prepare(`
+          UPDATE ledger
+          SET status = ?1, latency_ms = ?2, credits_charged = 0,
+              balance_after = (SELECT balance_credits FROM api_keys WHERE id = ?3),
+              meta = ?4
+          WHERE id = ?5
+        `).bind(status, latencyMs, keyId, JSON.stringify(meta), ledgerId),
+      ]);
+      return results[0]?.results?.[0]?.balance_credits;
+    },
+
+    async grant({ keyId, provider, externalId, credits, amountUsdCents, endpoint, requestId }) {
+      if (!Number.isInteger(credits) || credits < 1) {
+        throw new HttpError(400, 'invalid_amount', 'Credit grant must be a positive integer.');
+      }
+      const existing = await db.prepare(
+        'SELECT id, credits FROM payments WHERE provider = ? AND external_id = ?',
+      ).bind(provider, externalId).first();
+      if (existing) {
+        const balance = await db.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').bind(keyId).first();
+        return { duplicate: true, credits: existing.credits, balance_credits: balance?.balance_credits ?? null };
+      }
+      const current = await db.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').bind(keyId).first();
+      if (!current) return { unknownKey: true };
+      if (current.balance_credits + credits > MAX_BALANCE_CREDITS) {
+        throw new HttpError(400, 'balance_cap', 'That top-up would exceed the wallet cap.');
+      }
+      const now = new Date().toISOString();
+      const paymentId = newEdgeId('pay');
+      try {
+        await batch([
+          db.prepare(`
+            INSERT INTO payments (id, key_id, provider, external_id, amount_usd_cents, credits, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `).bind(paymentId, keyId, provider, externalId, amountUsdCents, credits, now),
+          db.prepare('UPDATE api_keys SET balance_credits = balance_credits + ? WHERE id = ?').bind(credits, keyId),
+          db.prepare(`
+            INSERT INTO ledger (
+              id, key_id, timestamp, endpoint, method, status, latency_ms,
+              credits_charged, balance_after, request_id, entry_type, meta
+            )
+            SELECT ?, ?, ?, ?, 'POST', 200, 0, ?,
+                   (SELECT balance_credits FROM api_keys WHERE id = ?),
+                   ?, 'topup', ?
+          `).bind(
+            newEdgeId('led'),
+            keyId,
+            now,
+            endpoint,
+            -credits,
+            keyId,
+            requestId,
+            JSON.stringify({ provider, payment_id: paymentId, credits_added: credits }),
+          ),
+        ]);
+      } catch (err) {
+        if (isUnique(err)) {
+          const balance = await db.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').bind(keyId).first();
+          return { duplicate: true, credits, balance_credits: balance?.balance_credits ?? null };
+        }
+        throw err;
+      }
+      const balance = await db.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').bind(keyId).first();
+      return { duplicate: false, credits, balance_credits: balance.balance_credits, payment_id: paymentId };
+    },
+  };
+}

@@ -1,0 +1,719 @@
+import { createEdgeBilling } from './edge-billing.js';
+import { fingerprintHash, sha256Hex, verifyTimestampedHmacWeb, newEdgeId } from './edge-crypto.js';
+import { readPublicPageEdge } from './edge-read.js';
+import { resolveViaDoh, validateEdgeUrl } from './edge-ssrf.js';
+import { errorType, HttpError } from './errors.js';
+import { cryptoPulse } from './market.js';
+import { assertEntityQuery } from './edgar.js';
+import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
+import { createProviders } from './providers.js';
+import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
+import { MCP_TOOLS } from './mcp-tools.js';
+import { renderSite } from './site.js';
+import { createCheckoutSession } from './stripe.js';
+import { VERSION } from './version.js';
+
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': 'Authorization, Content-Type, Idempotency-Key, X-API-Key, Stripe-Signature, X-Zaptoll-Signature, Accept, Mcp-Session-Id',
+  'access-control-allow-methods': 'GET, POST, OPTIONS',
+  'access-control-expose-headers': 'X-Credits-Charged, X-Credits-Balance, X-Request-Id, Mcp-Session-Id',
+};
+
+const STATIC = new Set(['/', '/index.html', '/styles.css', '/app.js', '/favicon.svg', '/favicon.ico']);
+
+const buckets = new Map();
+
+function hitLimit(key, limit, windowMs) {
+  const now = Date.now();
+  if (buckets.size > 10000) buckets.clear();
+  const fresh = (buckets.get(key) || []).filter((stamp) => now - stamp < windowMs);
+  if (fresh.length >= limit) {
+    buckets.set(key, fresh);
+    const retryAfter = Math.max(1, Math.ceil((fresh[0] + windowMs - now) / 1000));
+    return { ok: false, retryAfter, limit, remaining: 0 };
+  }
+  fresh.push(now);
+  buckets.set(key, fresh);
+  return { ok: true, retryAfter: 0, limit, remaining: limit - fresh.length };
+}
+
+function intEnv(value, fallback) {
+  if (value == null || value === '') return fallback;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+function configFromEnv(env) {
+  const production = env.ZAPTOLL_ENV === 'production';
+  const flag = env.ZAPTOLL_SANDBOX_TOPUP;
+  const sandboxRequested = flag == null || flag === '' || !['0', 'false', 'no', 'off'].includes(String(flag).toLowerCase());
+  return {
+    production,
+    sandbox: production ? false : sandboxRequested,
+    starterCredits: intEnv(env.ZAPTOLL_STARTER_CREDITS, 5000),
+    rateLimitPerMin: intEnv(env.ZAPTOLL_RATE_LIMIT_PER_MIN, 60) || 60,
+    keyCreatePerHour: intEnv(env.ZAPTOLL_KEY_CREATE_PER_HOUR, 30) || 30,
+    stripeSecretKey: env.STRIPE_SECRET_KEY || '',
+    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
+    usdcWebhookSecret: env.USDC_WEBHOOK_SECRET || '',
+    usdcSolanaAddress: env.USDC_SOLANA_DEPOSIT_ADDRESS || '',
+    usdcBaseAddress: env.USDC_BASE_DEPOSIT_ADDRESS || '',
+    secUserAgent: env.SEC_USER_AGENT || 'ZapToll admin@zaptoll.com',
+    publicUrl: (env.ZAPTOLL_PUBLIC_URL || '').replace(/\/$/, ''),
+  };
+}
+
+function cleanLabel(input) {
+  if (input == null || input === '') return 'default';
+  if (typeof input !== 'string') throw new HttpError(400, 'invalid_label', 'label must be a string.');
+  const label = input.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  if (!label || label.length > 60) throw new HttpError(400, 'invalid_label', 'label must be 1–60 characters.');
+  return label;
+}
+
+function jsonResponse(body, status, extra = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...CORS,
+      ...extra,
+    },
+  });
+}
+
+function errorResponse(err, requestId) {
+  const status = err instanceof HttpError ? err.status : 500;
+  const extra = err instanceof HttpError ? { ...err.extra } : {};
+  const headers = { 'x-request-id': requestId };
+  if (status === 429 && extra.retry_after) headers['retry-after'] = String(extra.retry_after);
+  return jsonResponse({
+    error: {
+      type: errorType(status),
+      code: err instanceof HttpError ? err.code : 'internal',
+      message: err instanceof HttpError ? err.message : 'Internal error.',
+      request_id: requestId,
+      ...extra,
+    },
+  }, status, headers);
+}
+
+function walletPayload(key) {
+  return {
+    object: 'wallet',
+    key_id: key.id,
+    key_prefix: key.key_prefix,
+    label: key.label,
+    balance_credits: key.balance_credits,
+    balance_usd: creditsToUsd(key.balance_credits),
+    credit_value_usd: CREDIT_VALUE_USD,
+    created_at: key.created_at,
+    last_used_at: key.last_used_at,
+  };
+}
+
+function publicConfig(config) {
+  return {
+    service: 'zaptoll',
+    version: VERSION,
+    runtime: 'cloudflare-workers',
+    credit_value_usd: CREDIT_VALUE_USD,
+    starter_credits: config.starterCredits,
+    starter_usd: creditsToUsd(config.starterCredits),
+    sandbox_topup: config.sandbox,
+    stripe_configured: Boolean(config.stripeSecretKey && config.stripeWebhookSecret),
+    stripe_checkout_configured: Boolean(config.stripeSecretKey),
+    usdc_configured: Boolean(config.usdcSolanaAddress || config.usdcWebhookSecret),
+    usdc_solana_deposit_address: config.usdcSolanaAddress,
+    usdc_base_deposit_address: config.usdcBaseAddress,
+    base_url: config.publicUrl || null,
+    entity_providers: [
+      { id: 'sec_edgar', status: 'ready' },
+      { id: 'county_parcel', status: 'not_configured' },
+    ],
+  };
+}
+
+async function requireKey(request, billing, config) {
+  const header = request.headers.get('authorization') || '';
+  const raw = header.toLowerCase().startsWith('bearer ')
+    ? header.slice(7).trim()
+    : (request.headers.get('x-api-key') || '').trim();
+  if (!raw) throw new HttpError(401, 'unauthorized', 'Missing API key. Create one with POST /v1/keys.');
+  const key = await billing.getKeyByHash(await sha256Hex(raw));
+  if (!key) throw new HttpError(401, 'unauthorized', 'Invalid API key.');
+  const rate = hitLimit(`key:${key.id}`, config.rateLimitPerMin, 60_000);
+  if (!rate.ok) throw new HttpError(429, 'rate_limited', 'Too many requests. Slow down and retry.', { retry_after: rate.retryAfter });
+  return key;
+}
+
+function readIdempotency(request) {
+  const value = request.headers.get('idempotency-key');
+  if (!value) return null;
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(value)) {
+    throw new HttpError(400, 'invalid_idempotency_key', 'Idempotency-Key must be 1–128 characters: letters, numbers, and . _ : -.');
+  }
+  return value;
+}
+
+function parseAssets(raw) {
+  if (!raw) return [];
+  const assets = raw.split(',').map((part) => part.trim().toUpperCase()).filter(Boolean);
+  if (assets.length > 8) throw new HttpError(400, 'invalid_query', 'Ask for at most 8 assets.');
+  for (const asset of assets) {
+    if (!/^[A-Z0-9]{2,10}$/.test(asset)) throw new HttpError(400, 'invalid_query', `Invalid asset symbol: ${asset}.`);
+  }
+  return assets;
+}
+
+async function metered(ctx, spec, exec) {
+  const started = Date.now();
+  if (ctx.idempotencyKey) {
+    const existing = await ctx.billing.findIdempotency(ctx.key.id, ctx.idempotencyKey);
+    if (existing?.status === 200 && existing.endpoint === spec.endpoint && existing.request_hash === spec.hash) {
+      return {
+        status: 200,
+        body: JSON.parse(existing.response_json),
+        headers: { 'x-idempotent-replay': 'true' },
+      };
+    }
+    if (existing?.status === 200) {
+      throw new HttpError(409, 'idempotency_conflict', 'Idempotency-Key was already used for a different request.');
+    }
+  }
+  const decision = await ctx.billing.charge({
+    keyId: ctx.key.id,
+    credits: spec.credits,
+    endpoint: spec.endpoint,
+    method: spec.method,
+    requestId: ctx.requestId,
+  });
+  if (decision.type === 'insufficient') {
+    throw new HttpError(402, 'insufficient_credits', `This call costs ${spec.credits} credits. Balance is ${decision.balance}.`, {
+      credits_required: spec.credits,
+      balance_credits: decision.balance,
+      credits_charged: 0,
+      topup: '/v1/billing/sandbox-topup',
+    });
+  }
+  try {
+    const produced = await exec();
+    const latency = Date.now() - started;
+    const payload = {
+      ...produced,
+      credits_charged: spec.credits,
+      balance_credits: decision.balance,
+      balance_usd: creditsToUsd(decision.balance),
+      latency_ms: latency,
+      request_id: ctx.requestId,
+    };
+    await ctx.billing.finalize({ ledgerId: decision.ledgerId, status: 200, latencyMs: latency });
+    if (ctx.idempotencyKey) {
+      await ctx.billing.saveIdempotency({
+        keyId: ctx.key.id,
+        idemKey: ctx.idempotencyKey,
+        endpoint: spec.endpoint,
+        requestHash: spec.hash,
+        status: 200,
+        responseJson: JSON.stringify(payload),
+      });
+    }
+    return {
+      status: 200,
+      body: payload,
+      headers: {
+        'x-credits-charged': String(spec.credits),
+        'x-credits-balance': String(decision.balance),
+      },
+    };
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : 500;
+    const refundable = err instanceof HttpError ? err.refund === true : true;
+    const latency = Date.now() - started;
+    if (refundable) {
+      const balance = await ctx.billing.refund({
+        keyId: ctx.key.id,
+        credits: spec.credits,
+        ledgerId: decision.ledgerId,
+        status,
+        latencyMs: latency,
+        meta: { refunded: true, error: err instanceof HttpError ? err.code : 'internal' },
+      });
+      if (err instanceof HttpError) {
+        err.extra = { ...err.extra, credits_charged: 0, balance_credits: balance };
+        throw err;
+      }
+      throw new HttpError(500, 'internal', 'The call failed and credits were refunded.', {
+        credits_charged: 0,
+        balance_credits: balance,
+      });
+    }
+    await ctx.billing.finalize({ ledgerId: decision.ledgerId, status, latencyMs: latency });
+    throw err;
+  }
+}
+
+async function serveAsset(request, env, url) {
+  if (!env.ASSETS?.fetch) {
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      const origin = new URL(request.url).origin;
+      return new Response(`<!doctype html><title>ZapToll</title><p>ZapToll playground. API origin ${origin}.</p>`, {
+        headers: { 'content-type': 'text/html; charset=utf-8', ...CORS },
+      });
+    }
+    return jsonResponse({ error: { code: 'not_found', message: 'Not found.' } }, 404);
+  }
+  const assetUrl = new URL(request.url);
+  if (assetUrl.pathname === '/favicon.ico') assetUrl.pathname = '/favicon.svg';
+  const response = await env.ASSETS.fetch(new Request(assetUrl, request));
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(CORS)) headers.set(key, value);
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function mcpResult(id, result, stream) {
+  const message = { jsonrpc: '2.0', id, result };
+  if (!stream) return jsonResponse(message, 200);
+  return new Response(`event: message\ndata: ${JSON.stringify(message)}\n\n`, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', ...CORS },
+  });
+}
+
+async function handleMcp(request, ctx) {
+  const accept = request.headers.get('accept') || '';
+  const stream = accept.includes('text/event-stream') && !accept.includes('application/json');
+  let message;
+  try {
+    message = await request.json();
+  } catch {
+    return jsonResponse({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+  }
+  const { id, method, params } = message || {};
+  if (!method) return jsonResponse({ jsonrpc: '2.0', id: id ?? null, error: { code: -32600, message: 'Invalid request' } }, 400);
+  if (id == null && method.startsWith('notifications/')) return new Response(null, { status: 202, headers: CORS });
+
+  if (method === 'initialize') {
+    const requested = params?.protocolVersion;
+    const supported = ['2024-11-05', '2025-03-26', '2025-06-18'];
+    return mcpResult(id, {
+      protocolVersion: supported.includes(requested) ? requested : '2025-03-26',
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: 'zaptoll', version: VERSION },
+    }, stream);
+  }
+  if (method === 'ping') return mcpResult(id, {}, stream);
+  if (method === 'tools/list') return mcpResult(id, { tools: MCP_TOOLS }, stream);
+  if (method === 'tools/call') {
+    try {
+      const key = await requireKey(request, ctx.billing, ctx.config);
+      const name = params?.name;
+      const args = params?.arguments || {};
+      const callCtx = { ...ctx, key, idempotencyKey: null };
+      let result;
+      if (name === 'wallet_balance') {
+        const fresh = await ctx.billing.getKeyByHash(key.key_hash);
+        result = { status: 200, body: walletPayload(fresh || key) };
+      } else if (name === 'web_read') {
+        if (!args.url) throw new HttpError(400, 'invalid_url', 'url is required.');
+        await validateEdgeUrl(args.url, ctx.deps);
+        result = await metered(callCtx, {
+          credits: PRICES.webRead.credits,
+          endpoint: PRICES.webRead.path,
+          method: 'POST',
+          hash: await fingerprintHash({ url: args.url }),
+        }, () => readPublicPageEdge(args.url, { ...ctx.deps, maxChars: args.max_chars || 20000 }));
+      } else if (name === 'market_pulse') {
+        let assets = parseAssets(args.assets || '');
+        const ticker = String(args.ticker || '').trim().toUpperCase();
+        if (!assets.length && !ticker) assets = ['BTC', 'ETH', 'SOL'];
+        result = await metered(callCtx, {
+          credits: PRICES.market.credits,
+          endpoint: PRICES.market.path,
+          method: 'GET',
+          hash: await fingerprintHash({ assets, ticker }),
+        }, () => runMarket(ctx, assets, ticker));
+      } else if (name === 'records_entity') {
+        const query = { q: String(args.q || '').trim(), cik: String(args.cik || '').trim(), ticker: String(args.ticker || '').trim() };
+        assertEntityQuery(query);
+        result = await metered(callCtx, {
+          credits: PRICES.records.credits,
+          endpoint: PRICES.records.path,
+          method: 'GET',
+          hash: await fingerprintHash(query),
+        }, async () => {
+          const found = await ctx.providers.sec_edgar.lookup(query);
+          return { provider: 'sec_edgar', query, ...found };
+        });
+      } else {
+        return mcpResult(id, { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true }, stream);
+      }
+      const text = JSON.stringify(result.body, null, 2);
+      return mcpResult(id, { content: [{ type: 'text', text }], isError: result.status >= 400 }, stream);
+    } catch (err) {
+      const message = err instanceof HttpError ? err.message : 'Tool call failed.';
+      return mcpResult(id, { content: [{ type: 'text', text: message }], isError: true }, stream);
+    }
+  }
+  return jsonResponse({ jsonrpc: '2.0', id: id ?? null, error: { code: -32601, message: `Method not found: ${method}` } }, 200);
+}
+
+async function runMarket(ctx, assets, ticker) {
+  const crypto = assets.length ? await cryptoPulse(assets, ctx.deps.fetchImpl) : { assets: [], warnings: [] };
+  const warnings = [...crypto.warnings];
+  let equity = null;
+  if (ticker) {
+    try {
+      equity = await ctx.providers.sec_edgar.snapshot(ticker);
+      if (!equity) warnings.push(`No SEC filer for ticker ${ticker}.`);
+    } catch (err) {
+      if (!crypto.assets.length) throw err;
+      warnings.push(err instanceof Error ? err.message : 'Equity snapshot failed.');
+    }
+  }
+  if (!crypto.assets.length && !equity) {
+    throw new HttpError(502, 'upstream_error', warnings.join(' ') || 'Market data unavailable.', { refund: true });
+  }
+  return { crypto: crypto.assets, equity, warnings, as_of: new Date().toISOString() };
+}
+
+export async function handleRequest(request, env = {}, deps = {}) {
+  const requestId = newEdgeId('req');
+  const config = configFromEnv(env);
+  const url = new URL(request.url);
+  const fetchImpl = deps.fetchImpl || globalThis.fetch.bind(globalThis);
+  const resolveImpl = deps.resolveImpl || ((host) => resolveViaDoh(host, fetchImpl));
+  const billing = createEdgeBilling(env.DB);
+  const providers = createProviders({ fetchImpl, userAgent: config.secUserAgent });
+  const ctx = {
+    requestId,
+    config,
+    billing,
+    providers,
+    deps: { fetchImpl, resolveImpl, userAgent: 'ZapTollBot/1.0' },
+  };
+
+  try {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+
+    if (request.method === 'GET' && (url.pathname === '/health' || url.pathname === '/healthz')) {
+      return jsonResponse({ ok: true, service: 'zaptoll', version: VERSION, runtime: 'cloudflare-workers' }, 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/pricing') return jsonResponse(pricingDocument(config.starterCredits), 200);
+    if (request.method === 'GET' && url.pathname === '/v1/config') return jsonResponse(publicConfig(config), 200);
+    if (url.pathname === '/mcp' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(JSON.stringify({
+        error: {
+          code: 'method_not_allowed',
+          message: 'MCP Streamable HTTP accepts POST. This server does not offer an SSE stream on GET.',
+        },
+      }), {
+        status: 405,
+        headers: {
+          allow: 'POST',
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store',
+          ...CORS,
+        },
+      });
+    }
+    if (request.method === 'POST' && url.pathname === '/mcp') return await handleMcp(request, ctx);
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const page = renderSite(url.pathname, { starterCredits: config.starterCredits });
+      if (page) {
+        const headers = {
+          'content-type': page.contentType,
+          'cache-control': page.cacheControl,
+          'x-content-type-options': 'nosniff',
+          ...CORS,
+        };
+        return new Response(request.method === 'HEAD' ? null : page.body, { status: 200, headers });
+      }
+    }
+    if (request.method === 'GET' && STATIC.has(url.pathname)) return serveAsset(request, env, url);
+
+    const raw = request.method === 'GET' || request.method === 'HEAD' ? '' : await request.text();
+    let body = null;
+    if (raw) {
+      const type = request.headers.get('content-type') || '';
+      if (!type.includes('json')) throw new HttpError(400, 'invalid_content_type', 'Send JSON with Content-Type: application/json.');
+      try { body = JSON.parse(raw); } catch { throw new HttpError(400, 'invalid_json', 'Request body must be valid JSON.'); }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/v1/keys') {
+      const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+      const rate = hitLimit(`create:${ip}`, config.keyCreatePerHour, 3_600_000);
+      if (!rate.ok) throw new HttpError(429, 'rate_limited', 'Too many keys from this address.', { retry_after: rate.retryAfter });
+      const created = await billing.createKey({
+        label: cleanLabel(body?.label),
+        starterCredits: config.starterCredits,
+        requestId,
+      });
+      return jsonResponse({
+        object: 'api_key',
+        ...created,
+        balance_usd: creditsToUsd(created.balance_credits),
+        credit_value_usd: CREDIT_VALUE_USD,
+        starter_credits: config.starterCredits,
+        warning: 'Store this key now. ZapToll cannot show it again.',
+      }, 201, { 'x-request-id': requestId });
+    }
+
+    if (request.method === 'POST' && url.pathname === '/v1/billing/stripe/webhook') {
+      return await stripeWebhook(raw, body, request, ctx);
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/billing/usdc/webhook') {
+      return await usdcWebhook(raw, body, request, ctx);
+    }
+
+    if (request.method === 'GET' && url.pathname === '/v1/billing/usdc') {
+      const key = await requireKey(request, billing, config);
+      if (!config.usdcSolanaAddress) {
+        throw new HttpError(501, 'usdc_not_configured', 'Set USDC_SOLANA_DEPOSIT_ADDRESS to accept Solana USDC top-ups.');
+      }
+      return jsonResponse(usdcTopupPayload({
+        depositAddress: config.usdcSolanaAddress,
+        keyId: key.id,
+      }), 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'GET' && (url.pathname === '/v1/balance' || url.pathname === '/v1/wallet')) {
+      const key = await requireKey(request, billing, config);
+      const fresh = await billing.getKeyByHash(await sha256Hex(
+        (request.headers.get('authorization') || '').replace(/^bearer\s+/i, '').trim() || request.headers.get('x-api-key'),
+      ));
+      return jsonResponse(walletPayload(fresh || key), 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/usage') {
+      const key = await requireKey(request, billing, config);
+      let limit = 25;
+      const requested = url.searchParams.get('limit');
+      if (requested != null) {
+        limit = Number(requested);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+          throw new HttpError(400, 'invalid_limit', 'limit must be an integer from 1 to 100.');
+        }
+      }
+      return jsonResponse({ object: 'list', data: await billing.listUsage(key.id, limit) }, 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/billing/sandbox-topup') {
+      const key = await requireKey(request, billing, config);
+      if (!config.sandbox) {
+        throw new HttpError(403, 'sandbox_disabled', 'Sandbox top-up is disabled in production. Use Stripe or USDC.');
+      }
+      const credits = usdToCredits(body?.amount_usd);
+      if (credits > 100_000) throw new HttpError(400, 'invalid_amount', 'Sandbox top-ups are capped at $100 per call.');
+      const granted = await billing.grant({
+        keyId: key.id,
+        provider: 'sandbox',
+        externalId: newEdgeId('sandbox'),
+        credits,
+        amountUsdCents: Math.round(body.amount_usd * 100),
+        endpoint: '/v1/billing/sandbox-topup',
+        requestId,
+      });
+      return jsonResponse({
+        object: 'topup',
+        provider: 'sandbox',
+        credits_added: granted.credits,
+        amount_usd: creditsToUsd(granted.credits),
+        balance_credits: granted.balance_credits,
+        balance_usd: creditsToUsd(granted.balance_credits),
+        payment_id: granted.payment_id,
+        sandbox: true,
+      }, 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/billing/stripe/checkout') {
+      const key = await requireKey(request, billing, config);
+      if (!config.stripeSecretKey) {
+        throw new HttpError(501, 'stripe_not_configured', 'Set STRIPE_SECRET_KEY to enable card checkout.');
+      }
+      const credits = usdToCredits(body?.amount_usd);
+      const cents = wholeCents(body.amount_usd);
+      if (cents < 50 || cents > 50_000) throw new HttpError(400, 'invalid_amount', 'Card checkout must be between $0.50 and $500.');
+      const origin = config.publicUrl || new URL(request.url).origin;
+      const session = await createCheckoutSession({
+        secretKey: config.stripeSecretKey,
+        amountCents: cents,
+        credits,
+        keyId: key.id,
+        successUrl: body?.success_url || `${origin}/?billing=success`,
+        cancelUrl: body?.cancel_url || `${origin}/?billing=cancel`,
+        fetchImpl,
+      });
+      return jsonResponse({ object: 'checkout', provider: 'stripe', id: session.id, url: session.url, credits, amount_usd: creditsToUsd(credits) }, 200);
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/web/read') {
+      const key = await requireKey(request, billing, config);
+      if (!body || typeof body.url !== 'string' || !body.url.trim()) throw new HttpError(400, 'invalid_url', 'url is required.');
+      let maxChars = 20000;
+      if (body.max_chars != null) {
+        maxChars = body.max_chars;
+        if (!Number.isInteger(maxChars) || maxChars < 500 || maxChars > 50_000) {
+          throw new HttpError(400, 'invalid_max_chars', 'max_chars must be an integer from 500 to 50000.');
+        }
+      }
+      await validateEdgeUrl(body.url, { resolveImpl });
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.webRead.credits,
+        endpoint: PRICES.webRead.path,
+        method: 'POST',
+        hash: await fingerprintHash({ url: body.url, max_chars: maxChars }),
+      }, () => readPublicPageEdge(body.url, { fetchImpl, resolveImpl, maxChars, userAgent: 'ZapTollBot/1.0' }));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/market/pulse') {
+      const key = await requireKey(request, billing, config);
+      let assets = parseAssets(url.searchParams.get('assets') || url.searchParams.get('symbols') || '');
+      const ticker = (url.searchParams.get('ticker') || '').trim().toUpperCase();
+      if (ticker && !/^[A-Z][A-Z0-9.\-]{0,7}$/.test(ticker)) throw new HttpError(400, 'invalid_query', 'ticker must look like a stock symbol.');
+      if (!assets.length && !ticker) assets = ['BTC', 'ETH', 'SOL'];
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.market.credits,
+        endpoint: PRICES.market.path,
+        method: 'GET',
+        hash: await fingerprintHash({ assets, ticker }),
+      }, () => runMarket({ ...ctx, deps: { fetchImpl } }, assets, ticker));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/records/entity') {
+      const key = await requireKey(request, billing, config);
+      const query = {
+        q: (url.searchParams.get('q') || '').trim(),
+        cik: (url.searchParams.get('cik') || '').trim(),
+        ticker: (url.searchParams.get('ticker') || '').trim(),
+      };
+      const providerName = (url.searchParams.get('provider') || 'sec_edgar').trim();
+      assertEntityQuery(query);
+      if (providerName === 'county_parcel') {
+        throw new HttpError(501, 'provider_not_configured', 'County parcel records are not configured. Set PARCEL_PROVIDER_URL on the Node server, or add an adapter.');
+      }
+      if (providerName !== 'sec_edgar') throw new HttpError(400, 'unknown_provider', 'Unknown records provider.');
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.records.credits,
+        endpoint: PRICES.records.path,
+        method: 'GET',
+        hash: await fingerprintHash({ ...query, provider: providerName }),
+      }, async () => {
+        const found = await providers.sec_edgar.lookup(query);
+        return { provider: providerName, query, ...found };
+      });
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+
+    return jsonResponse({ error: { type: 'invalid_request', code: 'not_found', message: 'No such endpoint.', request_id: requestId } }, 404);
+  } catch (err) {
+    if (!(err instanceof HttpError)) console.error(err);
+    return errorResponse(err, requestId);
+  }
+}
+
+async function stripeWebhook(raw, event, request, ctx) {
+  if (!ctx.config.stripeWebhookSecret) {
+    throw new HttpError(501, 'stripe_not_configured', 'Set STRIPE_WEBHOOK_SECRET to verify Stripe webhooks.');
+  }
+  const ok = await verifyTimestampedHmacWeb(raw, request.headers.get('stripe-signature'), ctx.config.stripeWebhookSecret);
+  if (!ok) throw new HttpError(400, 'invalid_signature', 'Stripe signature verification failed.');
+  const interesting = event?.type === 'checkout.session.completed' || event?.type === 'checkout.session.async_payment_succeeded';
+  if (!interesting) return jsonResponse({ received: true, ignored: true }, 200);
+  const session = event.data?.object || {};
+  if (event.type === 'checkout.session.completed' && session.payment_status && session.payment_status !== 'paid') {
+    return jsonResponse({ received: true, ignored: true, reason: 'unpaid' }, 200);
+  }
+  if (!event.id || typeof event.id !== 'string') throw new HttpError(400, 'invalid_event', 'Stripe event id is required.');
+  const keyId = session.metadata?.key_id || session.client_reference_id;
+  let credits = Number(session.metadata?.credits);
+  if (Number.isInteger(session.amount_total) && session.amount_total > 0) credits = session.amount_total * 10;
+  if (!keyId || !Number.isInteger(credits) || credits < 1) return jsonResponse({ received: true, ignored: true, reason: 'missing_metadata' }, 200);
+  const granted = await ctx.billing.grant({
+    keyId,
+    provider: 'stripe',
+    externalId: event.id,
+    credits,
+    amountUsdCents: Number.isInteger(session.amount_total) ? session.amount_total : Math.round(credits / 10),
+    endpoint: '/v1/billing/stripe/webhook',
+    requestId: ctx.requestId,
+  });
+  if (granted.unknownKey) return jsonResponse({ received: true, ignored: true, reason: 'unknown_key' }, 200);
+  return jsonResponse({ received: true, duplicate: Boolean(granted.duplicate), credits: granted.credits, balance_credits: granted.balance_credits }, 200);
+}
+
+async function usdcWebhook(raw, event, request, ctx) {
+  if (!ctx.config.usdcWebhookSecret) {
+    throw new HttpError(501, 'usdc_not_configured', 'Set USDC_WEBHOOK_SECRET to verify USDC deposit webhooks.');
+  }
+  const ok = await verifyTimestampedHmacWeb(raw, request.headers.get('x-zaptoll-signature'), ctx.config.usdcWebhookSecret);
+  if (!ok) throw new HttpError(400, 'invalid_signature', 'USDC webhook signature verification failed.');
+  const chain = String(event?.chain || '').toLowerCase();
+  const asset = String(event?.asset || '').toUpperCase();
+  if (!event?.id) throw new HttpError(400, 'invalid_event', 'id is required.');
+  if (chain !== 'solana' && chain !== 'base') throw new HttpError(400, 'invalid_event', 'chain must be solana or base.');
+  if (asset !== 'USDC') throw new HttpError(400, 'invalid_event', 'asset must be USDC.');
+  if (!event.tx_hash || !event.key_id) throw new HttpError(400, 'invalid_event', 'tx_hash and key_id are required.');
+  const amount = typeof event.amount_usd === 'string' ? Number(event.amount_usd) : event.amount_usd;
+  const credits = usdToCredits(amount);
+  const granted = await ctx.billing.grant({
+    keyId: event.key_id,
+    provider: 'usdc',
+    externalId: `${chain}:${event.tx_hash}`,
+    credits,
+    amountUsdCents: Math.round(amount * 100),
+    endpoint: '/v1/billing/usdc/webhook',
+    requestId: ctx.requestId,
+  });
+  if (granted.unknownKey) return jsonResponse({ received: true, ignored: true, reason: 'unknown_key' }, 200);
+  return jsonResponse({
+    received: true,
+    duplicate: Boolean(granted.duplicate),
+    chain,
+    credits: granted.credits,
+    balance_credits: granted.balance_credits,
+  }, 200);
+}
+
+export async function handleScheduled(_event, env = {}, deps = {}) {
+  const address = String(env.USDC_SOLANA_DEPOSIT_ADDRESS || '').trim();
+  if (!address) return { skipped: true, scanned: 0, credited: 0, duplicates: 0, ignored: 0 };
+  if (!env.DB?.prepare) {
+    console.log(JSON.stringify({ event: 'usdc_solana_watcher_error', message: 'D1 binding DB is missing' }));
+    return { skipped: false, error: true, scanned: 0, credited: 0, duplicates: 0, ignored: 0 };
+  }
+  const billing = createEdgeBilling(env.DB);
+  try {
+    return await pollSolanaUsdcDeposits({
+      db: env.DB,
+      grant: (input) => billing.grant(input),
+      depositAddress: address,
+      rpcUrl: env.SOLANA_RPC_URL || DEFAULT_SOLANA_RPC_URL,
+      fetchImpl: deps.fetchImpl || globalThis.fetch.bind(globalThis),
+      requestId: newEdgeId('cron'),
+    });
+  } catch (err) {
+    console.log(JSON.stringify({
+      event: 'usdc_solana_watcher_error',
+      message: err instanceof Error ? err.message : 'watcher failed',
+    }));
+    return { skipped: false, error: true, scanned: 0, credited: 0, duplicates: 0, ignored: 0 };
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const response = await handleRequest(request, env);
+    if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve());
+    return response;
+  },
+  async scheduled(event, env, ctx) {
+    const work = handleScheduled(event, env, { fetchImpl: ctx?.fetchImpl });
+    if (ctx?.waitUntil) ctx.waitUntil(work);
+    await work;
+  },
+};

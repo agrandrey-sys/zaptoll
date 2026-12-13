@@ -1,0 +1,273 @@
+# ZapToll
+
+**Pay-per-call web, crypto-price and SEC-filing data for AI agents, over MCP.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+
+- Website: [zaptoll.com](https://zaptoll.com)
+- Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
+- MCP Registry: `com.zaptoll/mcp`
+- Glama: <https://glama.ai/mcp/connectors/com.zaptoll/mcp>
+
+## Tools
+
+| MCP tool | Price | What it does |
+| --- | --- | --- |
+| `web_read` | 5 credits ($0.005) | Fetch a public URL and return Markdown, title, description, links and word count |
+| `market_pulse` | 3 credits ($0.003) | USD prices for BTC, ETH, SOL or any Coinbase pair, plus an optional SEC ticker snapshot |
+| `records_entity` | 10 credits ($0.01) | Look up an SEC filer by name, CIK or ticker: addresses, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
+| `wallet_balance` | free | Read the credit balance of your key |
+
+1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
+
+## Quick start
+
+1. Get a key (includes $5 free credits):
+
+```bash
+curl -s https://api.zaptoll.com/v1/keys \
+  -H 'content-type: application/json' \
+  -d '{"label":"my-agent"}'
+```
+
+The raw `zt_live_...` key is shown once. Keep it private.
+
+2. Add ZapToll to your MCP client.
+
+**Cursor** (`~/.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "zaptoll": {
+      "url": "https://api.zaptoll.com/mcp",
+      "headers": { "Authorization": "Bearer zt_live_YOUR_KEY" }
+    }
+  }
+}
+```
+
+**Claude Code**:
+
+```bash
+claude mcp add --transport http zaptoll https://api.zaptoll.com/mcp \
+  --header "Authorization: Bearer zt_live_YOUR_KEY"
+```
+
+**Claude Desktop** (via the `mcp-remote` bridge, in `claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "zaptoll": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://api.zaptoll.com/mcp",
+               "--header", "Authorization: Bearer ${ZAPTOLL_API_KEY}"],
+      "env": { "ZAPTOLL_API_KEY": "zt_live_YOUR_KEY" }
+    }
+  }
+}
+```
+
+3. Ask your agent to read a page, check the BTC price, or look up an SEC filer.
+
+REST is available too: `GET /v1/pricing`, `GET /v1/usage`, and the OpenAPI spec at <https://api.zaptoll.com/openapi.json>.
+
+## Topping up
+
+- **Card:** `POST /v1/billing/stripe/checkout` returns a Stripe Checkout link ($0.50 to $500).
+- **USDC on Solana:** `GET /v1/billing/usdc` returns the deposit address and a memo to include. Credits land within about a minute.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+---
+
+# Self-hosting and development
+
+This repository is the full server behind the hosted service (Cloudflare Workers + D1, or Node + SQLite).
+
+Pay-per-call tools for AI agents. Live at [zaptoll.com](https://zaptoll.com) and [zaptoll.ai](https://zaptoll.ai). One API key, one micro-credit balance, no monthly minimum.
+
+1 credit = **$0.001**. A new key starts with **5,000 credits ($5.00)**. Calls that fail upstream are refunded. Calls you cannot afford return **402 Payment Required** and do not touch the balance.
+
+| Tool | Price | What you get |
+| --- | --- | --- |
+| `POST /v1/web/read` | 5 credits · $0.005 | Public URL → Markdown, title, description, links, word count |
+| `GET /v1/market/pulse` | 3 credits · $0.003 | BTC/ETH/SOL (or any Coinbase USD pair) and an optional SEC ticker snapshot |
+| `GET /v1/records/entity` | 10 credits · $0.01 | SEC filer: address, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
+
+Upstream data is public and needs no third-party API key: the page itself, Coinbase Exchange, CoinGecko as a fallback, and SEC EDGAR.
+
+## Run it
+
+Node.js 22.13 or newer. No npm dependencies.
+
+```bash
+npm test
+npm start
+```
+
+Open http://localhost:8787 . **Generate instant API key** stores the key in the browser, shows the live balance, and the playground spends credits against the three tools. **Add $5.00 sandbox credits** tops the wallet up without Stripe or a wallet.
+
+Production on Cloudflare Workers + D1 (custom domains `zaptoll.com` and `api.zaptoll.com`) is in [DEPLOY.md](DEPLOY.md). `npm test` covers both the Node server and the Worker.
+
+```bash
+curl -s http://127.0.0.1:8787/v1/keys \
+  -H 'content-type: application/json' \
+  -d '{"label":"local"}'
+```
+
+```bash
+curl -s http://127.0.0.1:8787/v1/web/read \
+  -H "authorization: Bearer zt_live_..." \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://example.com"}'
+
+curl -s "http://127.0.0.1:8787/v1/market/pulse?assets=BTC,ETH,SOL&ticker=AAPL" \
+  -H "authorization: Bearer zt_live_..."
+
+curl -s "http://127.0.0.1:8787/v1/records/entity?q=Apple%20Inc" \
+  -H "authorization: Bearer zt_live_..."
+```
+
+`npm run smoke` hits a running server (live example.com, Coinbase, and EDGAR) and prints the balance after each call.
+
+The ledger is `GET /v1/usage`. Every row has a timestamp, endpoint, HTTP status, latency, credits charged, and balance after. Starter grants and top-ups show a negative `credits_charged` (credits added). Pricing and the machine-readable spec are `GET /v1/pricing` and `GET /openapi.json`.
+
+Send `Idempotency-Key` on a metered call to make a retry free. Reusing the key with a different body returns 409.
+
+## MCP
+
+From a checkout, drop this into Cursor or Claude Desktop (`mcp.json`). Paths can be absolute.
+
+```json
+{
+  "mcpServers": {
+    "zaptoll": {
+      "command": "node",
+      "args": ["./mcp/server.js"],
+      "env": {
+        "ZAPTOLL_API_KEY": "zt_live_...",
+        "ZAPTOLL_BASE_URL": "http://127.0.0.1:8787"
+      }
+    }
+  }
+}
+```
+
+Tools: `web_read`, `market_pulse`, `records_entity`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
+
+## Environment
+
+Copy `.env.example`. The process reads the environment directly. There is no dotenv loader.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` / `HOST` | `8787` / `0.0.0.0` | Listen address |
+| `ZAPTOLL_DB_PATH` | `./data/zaptoll.sqlite` | SQLite ledger. Put this on a persistent disk. |
+| `ZAPTOLL_STARTER_CREDITS` | `5000` | Grant on `POST /v1/keys` |
+| `ZAPTOLL_SANDBOX_TOPUP` | `1` | Demo top-up. **Set to `0` in production.** |
+| `ZAPTOLL_RATE_LIMIT_PER_MIN` | `60` | Per API key |
+| `ZAPTOLL_KEY_CREATE_PER_HOUR` | `30` | Per IP, so the starter grant cannot be minted without limit |
+| `ZAPTOLL_TRUST_PROXY` | `0` | Honor `X-Forwarded-For` / `X-Forwarded-Proto` |
+| `ZAPTOLL_PUBLIC_URL` | request host | Base URL used for Stripe return links |
+| `SEC_USER_AGENT` | a placeholder | EDGAR requires a descriptive User-Agent with contact info |
+| `STRIPE_SECRET_KEY` | empty | Enables `POST /v1/billing/stripe/checkout` |
+| `STRIPE_WEBHOOK_SECRET` | empty | Verifies `Stripe-Signature` on `POST /v1/billing/stripe/webhook` |
+| `USDC_WEBHOOK_SECRET` | empty | Verifies `X-Zaptoll-Signature` on `POST /v1/billing/usdc/webhook` |
+| `USDC_SOLANA_DEPOSIT_ADDRESS` / `USDC_BASE_DEPOSIT_ADDRESS` | empty | Solana address the Worker cron watches (and shows in `/v1/config`). Base is display-only and still uses the webhook |
+| `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | JSON-RPC for the Worker’s built-in Solana USDC watcher |
+| `PARCEL_PROVIDER_URL` | empty | Reserved for a county parcel adapter |
+| `ZAPTOLL_TEST_MODE` | `0` | Enables `POST /v1/_test/ping`. Leave off. |
+
+API keys are stored as SHA-256 hashes. The raw `zt_live_…` value is returned once.
+
+### Stripe
+
+Checkout stays off until `STRIPE_SECRET_KEY` is set. Amounts are whole cents, from $0.50 to $500. The session metadata carries `key_id` and `credits`. Point Stripe at:
+
+`POST /v1/billing/stripe/webhook`
+
+The handler checks `Stripe-Signature` (`t=<unix>,v1=<hmac sha256 of "${t}.${rawBody}">` using `STRIPE_WEBHOOK_SECRET`, five-minute tolerance). `checkout.session.completed` and `checkout.session.async_payment_succeeded` add credits from `amount_total` (cents × 10). The same Stripe event id is applied once.
+
+### USDC on Solana
+
+Set `USDC_SOLANA_DEPOSIT_ADDRESS` on the Cloudflare Worker. A cron runs every minute, polls Solana JSON-RPC (`SOLANA_RPC_URL`, or `https://api.mainnet-beta.solana.com`), and credits deposits with no Helius, Alchemy, or other watcher.
+
+`GET /v1/billing/usdc` with `Authorization: Bearer zt_live_…` returns the deposit address, the USDC mint `EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`, and `memo` set to that key’s `key_id`. Send USDC to the deposit wallet and add an SPL Memo instruction (`MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr` or `Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo`) whose text contains that key id. The watcher reads USDC balance increases on the deposit owner (the associated token account, or the wallet itself) for confirmed or finalized transactions. Amounts from $0.50 to $5,000 credit 1,000 credits per $1.00.
+
+The payment id is `solana:<signature>`, the same id the webhook uses, so a second poll or a matching webhook does not credit twice. `/v1/config` reports `usdc_configured: true` when the deposit address is set, even if `USDC_WEBHOOK_SECRET` is empty.
+
+### USDC webhook (Solana or Base)
+
+An external watcher can still POST a JSON body:
+
+```json
+{
+  "id": "evt_usdc_123",
+  "chain": "solana",
+  "tx_hash": "5h…",
+  "amount_usd": 10,
+  "key_id": "key_…",
+  "asset": "USDC"
+}
+```
+
+Sign it with the same scheme as Stripe and send the header `X-Zaptoll-Signature: t=<unix>,v1=<hex>`. The secret is `USDC_WEBHOOK_SECRET`. `chain` is `solana` or `base`. The same `chain:tx_hash` credits the wallet once. Without the secret the route returns 501, so an open endpoint cannot mint credits. Base deposits use this webhook; the built-in cron covers Solana.
+
+### County parcel records
+
+`GET /v1/records/entity?provider=county_parcel` returns 501 until you implement `ParcelRecordsProvider.lookup()` in `src/providers.js`. The SEC provider is the reference: `lookup({ q, cik, ticker })` returns `{ matches, warnings }` where each match has addresses, identifiers, industry, and filings. Set `PARCEL_PROVIDER_URL` when an adapter exists. The call is rejected before any credits are reserved.
+
+## SSRF
+
+`/v1/web/read` allows `http` and `https` on ports 80 and 443 only. It rejects credentials in the URL, localhost-style names, and any literal or resolved address that is loopback, link-local, private (RFC1918), CGNAT, multicast, or otherwise non-public. Decimal, hex, and octal IPs are normalized by the URL parser and then blocked. If any DNS answer is private, the whole lookup is blocked. The fetch connects to the address that was checked (pinned lookup), follows up to three redirects, and re-checks each hop. A redirect onto a private address is rejected and the reserved credits are refunded.
+
+## Tests
+
+```bash
+npm test
+```
+
+The suite covers key issuance (the raw key is not in the database), atomic debits under parallel load, 402 handling, idempotency, rate limits, SSRF blocks, refunds, Stripe and USDC signature checks, the Solana USDC memo parser and cron crediting, the MCP stdio server, and mocked responses for the three tools. It does not call the public internet. `npm run smoke` does.
+
+## Deploy
+
+The container listens on 8787 and stores the database at `/data/zaptoll.sqlite`. Sandbox top-up is **off** in the image.
+
+```bash
+docker build -t zaptoll .
+docker run --rm -p 8787:8787 \
+  -e SEC_USER_AGENT="Your Name you@example.com" \
+  -v zaptoll-data:/data \
+  zaptoll
+```
+
+Any Node 22 host works the same way: `npm start` behind HTTPS, a persistent volume for the sqlite file, and a reverse proxy. Set `ZAPTOLL_TRUST_PROXY=1` only when that proxy overwrites `X-Forwarded-For`. Set `ZAPTOLL_PUBLIC_URL` to the public origin so Stripe return URLs are right.
+
+Before real traffic:
+
+1. `ZAPTOLL_SANDBOX_TOPUP=0` and `ZAPTOLL_TEST_MODE=0`.
+2. Set `SEC_USER_AGENT` to a real contact. EDGAR will reject a placeholder.
+3. Put Stripe and USDC secrets in the host environment, not in the repo.
+4. Serve HTTPS. The playground keeps the API key in `localStorage`, which is fine on localhost and a bad idea on a shared origin.
+5. One Node process owns the sqlite file. Rate limits are in memory. A second instance needs its own disk or a later move to a shared store.
+
+## Layout
+
+```
+src/server.js          HTTP entry
+src/app.js             routes
+src/billing.js         keys, atomic debits, ledger, grants
+src/solana-usdc.js     Solana USDC memo parser and deposit poller
+src/worker.js          Cloudflare Worker: API, cron, playground
+src/ssrf.js            address policy and pinned fetch
+src/reader.js          HTML to Markdown
+src/market.js          Coinbase / CoinGecko
+src/edgar.js           SEC company and filing lookup
+src/providers.js       entity provider interface
+mcp/server.js          stdio MCP server
+public/                landing page and playground
+```
+
+SQLite tables: `api_keys`, `ledger`, `payments`, `idempotency`. A debit is one `UPDATE … WHERE balance_credits >= cost`. In-flight rows older than two minutes are refunded on the next boot.

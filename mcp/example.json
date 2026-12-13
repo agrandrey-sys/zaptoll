@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "zaptoll": {
+      "command": "node",
+      "args": ["./mcp/server.js"],
+      "env": {
+        "ZAPTOLL_API_KEY": "zt_live_YOUR_KEY",
+        "ZAPTOLL_BASE_URL": "http://127.0.0.1:8787"
+      }
+    }
+  }
+}

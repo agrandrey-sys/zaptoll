@@ -1,0 +1,34 @@
+import { HttpError } from './errors.js';
+
+export const UPSTREAM_HOSTS = new Set([
+  'api.exchange.coinbase.com',
+  'api.coingecko.com',
+  'www.sec.gov',
+  'data.sec.gov',
+]);
+
+export async function fetchJson(url, fetchImpl, { headers = {}, timeoutMs = 12000 } = {}) {
+  const host = new URL(url).hostname;
+  if (!UPSTREAM_HOSTS.has(host)) {
+    throw new HttpError(500, 'internal', 'Upstream host is not allowlisted.');
+  }
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    const message = err?.name === 'TimeoutError' ? 'Upstream timed out.' : `Upstream request failed: ${err.message}`;
+    throw new HttpError(502, 'upstream_error', message, { refund: true });
+  }
+  if (!response.ok) {
+    throw new HttpError(502, 'upstream_error', `Upstream ${host} returned HTTP ${response.status}.`, { refund: true });
+  }
+  try {
+    return await response.json();
+  } catch {
+    throw new HttpError(502, 'upstream_error', `Upstream ${host} returned invalid JSON.`, { refund: true });
+  }
+}

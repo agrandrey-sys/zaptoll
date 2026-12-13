@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data</title>
+  <meta name="description" content="Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <link rel="canonical" href="https://zaptoll.com/">
+  <meta property="og:title" content="ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data">
+  <meta property="og:description" content="Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <meta property="og:url" content="https://zaptoll.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ZapToll">
+  <meta property="og:image" content="https://zaptoll.com/icon.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data">
+  <meta name="twitter:description" content="Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <meta name="twitter:image" content="https://zaptoll.com/icon.png">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "ZapToll",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Web",
+      "url": "https://zaptoll.com/",
+      "description": "Pay-per-call MCP server for public web pages, live crypto prices, and SEC filings. Prepaid credits, no monthly minimum.",
+      "image": "https://zaptoll.com/icon.png",
+      "offers": {
+        "@type": "Offer",
+        "price": "0.001",
+        "priceCurrency": "USD",
+        "description": "1 credit = $0.001. No monthly minimum."
+      },
+      "provider": {
+        "@type": "Organization",
+        "name": "Selective Ventures LLC",
+        "email": "support@zaptoll.com",
+        "url": "https://zaptoll.com/"
+      }
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,640&family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@380;460;560&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 23a11 11 0 0 1 22 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 23 L23 11" stroke="#e6b15a" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="23" r="1.8" fill="currentColor"/></svg>
+      ZapToll
+    </a>
+    <nav>
+      <a href="/pricing">Pricing</a>
+      <a href="#playground">Playground</a>
+      <a href="/docs">Docs</a>
+    </nav>
+    <div id="balance-pill" class="pill">No key yet</div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <p class="eyebrow">Bot-to-bot service credits</p>
+      <h1>One key. One balance.<br>Pay per call.</h1>
+      <p class="lede">Micro-priced tools for AI agents, at zaptoll.com and zaptoll.ai. No seats and no monthly minimum. One credit is a tenth of a cent, and a failed upstream call is refunded. The playground mints a free starter key in this browser, so you can try a call without signing up.</p>
+      <div class="hero-actions">
+        <button id="generate-key" class="primary" type="button">Generate instant API key — $5 free</button>
+        <a class="ghost" href="#playground">Open the playground</a>
+      </div>
+      <p id="sandbox-banner" class="banner" hidden>Sandbox top-ups are on. Turn <code>ZAPTOLL_SANDBOX_TOPUP</code> off before this server takes real traffic.</p>
+      <div id="key-panel" class="ticket" hidden>
+        <div class="ticket-main">
+          <p class="ticket-label">API key · shown once</p>
+          <p id="key-value" class="key"></p>
+          <p class="hint">Saved in this browser only. Treat it like a password if this server is public.</p>
+        </div>
+        <div class="ticket-stub">
+          <p class="ticket-label">Balance</p>
+          <p id="balance-credits" class="credits">5,000</p>
+          <p id="balance-usd" class="usd">$5.000</p>
+          <div class="meter" aria-hidden="true"><span id="meter-bar"></span></div>
+          <button id="copy-key" type="button">Copy key</button>
+        </div>
+      </div>
+      <form id="paste-form" class="paste">
+        <label for="paste-key">Already have a key</label>
+        <input id="paste-key" name="key" autocomplete="off" spellcheck="false" placeholder="zt_live_…">
+        <button type="submit">Use key</button>
+      </form>
+    </section>
+
+    <section id="connect" class="section">
+      <div class="section-head">
+        <h2>Connect in Claude / Cursor</h2>
+        <p>Remote MCP at <code>https://zaptoll.com/mcp</code>. Streamable HTTP, header <code>Authorization: Bearer zt_live_…</code>. The playground key below is the one to paste.</p>
+      </div>
+      <div class="snippet-bar">
+        <span>mcp.json</span>
+        <button id="copy-connect" type="button">Copy</button>
+      </div>
+      <pre id="connect-snippet" class="snippet">{
+  "mcpServers": {
+    "zaptoll": {
+      "url": "https://zaptoll.com/mcp",
+      "headers": {
+        "Authorization": "Bearer zt_live_YOUR_KEY"
+      }
+    }
+  }
+}</pre>
+    </section>
+
+    <section id="pricing" class="section">
+      <div class="section-head">
+        <h2>Per-call prices</h2>
+        <p>1 credit = $0.001. The starter grant is $5.00, which is 5,000 credits.</p>
+      </div>
+      <div class="price-grid">
+        <article>
+          <p class="tool">POST /v1/web/read</p>
+          <p class="amount"><span>5</span> credits</p>
+          <p class="usd-line">$0.005</p>
+          <p>Fetches a public URL, strips scripts and boilerplate, and returns Markdown, title, description, links, and word count. Blocks loopback, link-local, and private addresses.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/market/pulse</p>
+          <p class="amount"><span>3</span> credits</p>
+          <p class="usd-line">$0.003</p>
+          <p>Live crypto from Coinbase (CoinGecko fallback) plus an SEC EDGAR snapshot for a stock ticker: CIK, SIC, and recent filings.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/records/entity</p>
+          <p class="amount"><span>10</span> credits</p>
+          <p class="usd-line">$0.010</p>
+          <p>Public-company lookup: legal name, addresses, SIC, and recent 10-K, 10-Q, 8-K, and Form 4 filings. County parcel adapters plug in next.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="playground" class="section">
+      <div class="section-head">
+        <h2>Playground</h2>
+        <p id="status-line">A free starter key is created in this browser. Then run a tool. The balance and usage log update after every call.</p>
+      </div>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="web" role="tab" aria-selected="true">Web read</button>
+        <button type="button" class="tab" data-tab="market" role="tab" aria-selected="false">Market pulse</button>
+        <button type="button" class="tab" data-tab="records" role="tab" aria-selected="false">Entity records</button>
+      </div>
+      <div class="play">
+        <div class="play-forms">
+          <form id="panel-web" data-panel="web">
+            <label for="web-url">Public URL</label>
+            <input id="web-url" value="https://example.com" spellcheck="false">
+            <button type="submit">Read page · 5 credits</button>
+          </form>
+          <form id="panel-market" data-panel="market" hidden>
+            <label for="market-assets">Crypto symbols</label>
+            <input id="market-assets" value="BTC,ETH,SOL" spellcheck="false">
+            <label for="market-ticker">Equity ticker <span>optional</span></label>
+            <input id="market-ticker" placeholder="AAPL" spellcheck="false">
+            <button type="submit">Get pulse · 3 credits</button>
+          </form>
+          <form id="panel-records" data-panel="records" hidden>
+            <label for="entity-q">Company name, CIK, or ticker</label>
+            <input id="entity-q" value="Apple Inc." spellcheck="false">
+            <button type="submit">Look up · 10 credits</button>
+          </form>
+          <div class="topup-row">
+            <button id="topup" type="button">Add $5.00 sandbox credits</button>
+            <p id="topup-note">Demo money for this server. Not a real card or USDC charge.</p>
+          </div>
+        </div>
+        <div class="result-wrap">
+          <div class="result-bar">
+            <span id="result-label">Result</span>
+            <span id="result-meta"></span>
+          </div>
+          <pre id="result" class="result">Run a tool to see the response here.</pre>
+        </div>
+      </div>
+      <h3>Usage ledger</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Endpoint</th>
+              <th>Status</th>
+              <th>Latency</th>
+              <th>Credits</th>
+              <th>Balance</th>
+            </tr>
+          </thead>
+          <tbody id="usage-body">
+            <tr><td colspan="6" class="empty">No calls yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="docs" class="section">
+      <div class="section-head">
+        <h2>Drop-in calls</h2>
+        <p>Same key for HTTP and MCP. Upstream failures are refunded. A <code>402</code> means the wallet is short — the balance does not change.</p>
+      </div>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" data-snippet="curl" role="tab" aria-selected="true">cURL</button>
+        <button type="button" class="tab" data-snippet="python" role="tab" aria-selected="false">Python</button>
+        <button type="button" class="tab" data-snippet="js" role="tab" aria-selected="false">JavaScript</button>
+        <button type="button" class="tab" data-snippet="mcp" role="tab" aria-selected="false">MCP</button>
+      </div>
+      <div class="snippet-bar">
+        <button id="copy-snippet" type="button">Copy</button>
+      </div>
+      <pre id="snippet" class="snippet"></pre>
+      <div class="notes">
+        <h3>Payments</h3>
+        <p>The sandbox button works immediately. Stripe Checkout turns on with <code>STRIPE_SECRET_KEY</code> and <code>STRIPE_WEBHOOK_SECRET</code>.</p>
+        <p>Solana USDC top-ups need no third-party watcher. Set <code>USDC_SOLANA_DEPOSIT_ADDRESS</code> and the Worker checks the chain every minute. Call <code>GET /v1/billing/usdc</code> with <code>Authorization: Bearer zt_live_…</code>. The response includes the deposit address, the USDC mint <code>EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v</code>, and your exact memo, which is your key id. Send USDC on Solana to that address and put the memo in an SPL Memo instruction (<code>MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr</code>). Amounts from $0.50 to $5,000 credit 1,000 credits per $1.00. The same signature is booked once.</p>
+        <p>Base deposits, and any external watcher, can still <code>POST /v1/billing/usdc/webhook</code> with <code>X-Zaptoll-Signature</code>. A Solana webhook that uses the same <code>solana:&lt;signature&gt;</code> payment id will not double-credit a transfer the cron already booked.</p>
+        <p id="rail-note"></p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <span>ZapToll</span>
+    <span>zaptoll.com</span>
+    <span>zaptoll.ai</span>
+    <a href="/docs">Docs</a>
+    <a href="/pricing">Pricing</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
+    <a href="mailto:support@zaptoll.com">support@zaptoll.com</a>
+    <span>1 credit = $0.001</span>
+    <span id="footer-origin"></span>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>

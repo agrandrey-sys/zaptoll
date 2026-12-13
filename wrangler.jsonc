@@ -1,0 +1,37 @@
+{
+  "name": "zaptoll",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-13",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  // Minutely Solana USDC memo watcher. No-ops until USDC_SOLANA_DEPOSIT_ADDRESS is set.
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  // Playground on the apex domain, the same API on the api host.
+  // Both domains are on Cloudflare Registrar, so custom_domain routes
+  // provision the DNS and certificate during `wrangler deploy`.
+  "routes": [
+    { "pattern": "zaptoll.com", "custom_domain": true },
+    { "pattern": "api.zaptoll.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zaptoll-db",
+      "database_id": "ac5b3533-79f4-4e06-b46b-a6869a8b9353",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "ZAPTOLL_ENV": "production",
+    "ZAPTOLL_SANDBOX_TOPUP": "0",
+    "ZAPTOLL_PUBLIC_URL": "https://zaptoll.com",
+    "ZAPTOLL_STARTER_CREDITS": "5000",
+    "SEC_USER_AGENT": "ZapToll admin@zaptoll.com"
+  }
+}
