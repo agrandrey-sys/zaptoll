@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZapToll: Pay-per-call MCP server for web search, stocks, crypto &amp; SEC data</title>
-  <meta name="description" content="Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <title>ZapToll: live stock, crypto, web and property data for AI assistants</title>
+  <meta name="description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
   <link rel="canonical" href="https://zaptoll.com/">
-  <meta property="og:title" content="ZapToll: Pay-per-call MCP server for web search, stocks, crypto &amp; SEC data">
-  <meta property="og:description" content="Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <meta property="og:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
+  <meta property="og:description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
   <meta property="og:url" content="https://zaptoll.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="ZapToll">
   <meta property="og:image" content="https://zaptoll.com/icon.png">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="ZapToll: Pay-per-call MCP server for web, crypto &amp; SEC data">
-  <meta name="twitter:description" content="Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. One API key, prepaid credits, no monthly minimum.">
+  <meta name="twitter:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
+  <meta name="twitter:description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
   <meta name="twitter:image" content="https://zaptoll.com/icon.png">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -55,6 +55,7 @@
     </a>
     <nav>
       <a href="#demo" id="nav-demo" hidden>Try it free</a>
+      <a href="#how">How it works</a>
       <a href="#connect">Connect</a>
       <a href="/pricing">Pricing</a>
       <a href="#playground">Playground</a>
@@ -65,40 +66,56 @@
 
   <main id="top">
     <section class="hero">
-      <p class="eyebrow">Data tools for AI agents</p>
-      <h1>One key. One balance.<br>Pay per call.</h1>
+      <p class="eyebrow">For ChatGPT, Claude, Cursor and the AI assistants people build</p>
+      <h1>Live data for AI assistants.</h1>
+      <p class="hero-sentence">Live stock, crypto, web and property data for AI assistants. Pay a fraction of a cent per question. No sign-up.</p>
+      <p class="lede">Built for people who make or use AI assistants: developers, traders, researchers and real-estate pros who want answers from today's data, not last year's.</p>
       <p class="badge"><strong>$5 free</strong> · about 500 searches · no card</p>
-      <p class="lede">Web search, stock quotes, crypto prices, SEC filings, PDFs and US property checks, for your AI agent, from one key. Pay per call, a fraction of a cent each. No seats, no monthly minimum, and a failed upstream call is refunded. Your free key is created in this browser, so there is no signup.</p>
       <div class="hero-actions">
-        <button id="generate-key" class="primary" type="button">Generate instant API key — $5 free</button>
-        <a class="ghost" href="#playground">Open the playground</a>
+        <a class="primary-link big" href="#demo">Try it free, right here</a>
+        <a class="ghost-link" href="#connect">Get your free key</a>
       </div>
       <p id="sandbox-banner" class="banner" hidden>Sandbox top-ups are on. Turn <code>ZAPTOLL_SANDBOX_TOPUP</code> off before this server takes real traffic.</p>
-      <div id="key-panel" class="ticket" hidden>
-        <div class="ticket-main">
-          <p class="ticket-label">API key · shown once</p>
-          <p id="key-value" class="key"></p>
-          <p class="hint">Saved in this browser only. Treat it like a password if this server is public.</p>
-        </div>
-        <div class="ticket-stub">
-          <p class="ticket-label">Balance</p>
-          <p id="balance-credits" class="credits">5,000</p>
-          <p id="balance-usd" class="usd">$5.000</p>
-          <div class="meter" aria-hidden="true"><span id="meter-bar"></span></div>
-          <button id="copy-key" type="button">Copy key</button>
-        </div>
+    </section>
+
+    <section id="how" class="section">
+      <div class="section-head">
+        <h2>How it works</h2>
       </div>
-      <form id="paste-form" class="paste">
-        <label for="paste-key">Already have a key</label>
-        <input id="paste-key" name="key" autocomplete="off" spellcheck="false" placeholder="zt_live_…">
-        <button type="submit">Use key</button>
-      </form>
+      <ol class="steps">
+        <li>
+          <span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg></span>
+          <h3>1. Get a free key</h3>
+          <p>A key is like a password for your AI. One is made for you on this page, with $5 of free use. No sign-up, no card.</p>
+        </li>
+        <li>
+          <span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7zM12 16v5"/></svg></span>
+          <h3>2. Plug it into your AI assistant</h3>
+          <p>Copy and paste one line into Claude, Cursor, ChatGPT (through OpenAI's developer tools) or your own app. Takes about a minute.</p>
+        </li>
+        <li>
+          <span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
+          <h3>3. Your assistant gets live data</h3>
+          <p>Ask a question. Your assistant looks it up through ZapToll and answers with today's numbers. Each lookup costs a fraction of a cent.</p>
+        </li>
+      </ol>
+      <div class="ask">
+        <h3>What you can ask</h3>
+        <ul class="ask-list">
+          <li>"What is Nvidia's stock price right now?"</li>
+          <li>"How much is Bitcoin worth today?"</li>
+          <li>"Search the web for the latest news on Tesla."</li>
+          <li>"Is 123 Main St in a flood zone, and what do homes there sell for?"</li>
+          <li>"What did Apple file with the SEC this month?"</li>
+          <li>"Read this web page or PDF and summarize it."</li>
+        </ul>
+      </div>
     </section>
 
     <section id="demo" class="section" hidden>
       <div class="section-head">
         <h2>Try it now. No key, no signup.</h2>
-        <p>These are the real tools, returning live data. <strong id="demo-left">5</strong> free tries left today.</p>
+        <p>Pick a question type, press Run. This is real, live data, the same your AI assistant would get. <strong id="demo-left">5</strong> free tries left today.</p>
       </div>
       <div class="tabs" role="tablist" id="demo-tabs">
         <button type="button" class="tab active" data-demo="stock_quote" role="tab" aria-selected="true">Stock quote</button>
@@ -108,7 +125,7 @@
       </div>
       <div class="demo-box">
         <form id="demo-form">
-          <label id="demo-label" for="demo-input">US tickers, up to 5</label>
+          <label id="demo-label" for="demo-input">Stock symbols, up to 5 (for example NVDA for Nvidia)</label>
           <div class="demo-row">
             <input id="demo-input" value="NVDA,AAPL,MSFT" spellcheck="false" autocomplete="off" maxlength="200">
             <button type="submit" id="demo-run">Run it</button>
@@ -119,7 +136,7 @@
         <div id="demo-cta" class="demo-cta" hidden>
           <p><strong>Like it? Get your free key.</strong> $5 free, about 500 searches, no card. Connect it to your agent in under a minute.</p>
           <a class="primary-link" href="#connect">Get your free key</a>
-          <button type="button" id="demo-raw-toggle" class="ghost-btn">Show raw JSON</button>
+          <button type="button" id="demo-raw-toggle" class="ghost-btn">Show the raw data (for developers)</button>
         </div>
         <pre id="demo-raw" class="result" hidden></pre>
       </div>
@@ -128,7 +145,32 @@
     <section id="connect" class="section">
       <div class="section-head">
         <h2>Connect in Claude / Cursor / ChatGPT in under a minute</h2>
-        <p>Your free key is already filled in below. Pick your app, copy, paste. The server is remote MCP at <code>https://zaptoll.com/mcp</code>.</p>
+        <p>Step 1: here is your free key. Step 2: pick your app below, copy, paste. Your key is already filled in.</p>
+      </div>
+      <div id="key-panel" class="ticket" hidden>
+        <div class="ticket-main">
+          <p class="ticket-label">Your free key · keep it private</p>
+          <p id="key-value" class="key"></p>
+          <p class="hint">Saved in this browser only. Treat it like a password: anyone with it can spend its balance.</p>
+        </div>
+        <div class="ticket-stub">
+          <p class="ticket-label">Balance</p>
+          <p id="balance-credits" class="credits">5,000</p>
+          <p id="balance-usd" class="usd">$5.000</p>
+          <div class="meter" aria-hidden="true"><span id="meter-bar"></span></div>
+          <button id="copy-key" type="button">Copy key</button>
+        </div>
+      </div>
+      <div class="key-actions">
+        <button id="generate-key" type="button">Make a new key</button>
+        <details class="tech">
+          <summary>Already have a key?</summary>
+          <form id="paste-form" class="paste">
+        <label for="paste-key">Already have a key</label>
+        <input id="paste-key" name="key" autocomplete="off" spellcheck="false" placeholder="zt_live_…">
+        <button type="submit">Use key</button>
+      </form>
+        </details>
       </div>
       <div class="tabs" role="tablist" id="connect-tabs">
         <button type="button" class="tab active" data-client="claude-code" role="tab" aria-selected="true">Claude Code</button>
@@ -146,7 +188,11 @@
         </span>
       </div>
       <pre id="connect-snippet" class="snippet">claude mcp add --transport http zaptoll https://zaptoll.com/mcp --header "Authorization: Bearer zt_live_YOUR_KEY"</pre>
-      <p class="hint">Not sure it worked? Ask your agent: "Use ZapToll to get the price of NVDA." <a href="/llms-full.txt">Machine-readable tool reference</a> · <a href="/.well-known/mcp/server-card.json">server card</a></p>
+      <p class="hint">Not sure it worked? Ask your assistant: "Use ZapToll to get the price of NVDA."</p>
+      <details class="tech">
+        <summary>Technical details for developers</summary>
+        <p>ZapToll is a remote MCP server (MCP is the standard way AI assistants plug into outside tools). Endpoint: <code>https://zaptoll.com/mcp</code>, Streamable HTTP, header <code>Authorization: Bearer zt_live_…</code>. Same key works over plain HTTP. References: <a href="/docs">docs</a> · <a href="/llms-full.txt">llms-full.txt</a> · <a href="/.well-known/mcp/server-card.json">server card</a> · <a href="/openapi.json">OpenAPI</a>.</p>
+      </details>
     </section>
 
     <section id="guides" class="section">

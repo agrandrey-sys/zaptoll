@@ -55,6 +55,8 @@ test('homepage headlines the free tier, has the demo and every client tab', () =
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.match(html, /\$5 free<\/strong> · about 500 searches · no card/);
   assert.match(html, /id="demo"/);
+  assert.match(html, /How it works/);
+  assert.ok(html.indexOf('id="how"') < html.indexOf('id="demo"') && html.indexOf('id="demo"') < html.indexOf('id="connect"'));
   for (const client of ['claude-code', 'claude-desktop', 'cursor', 'openai', 'generic']) assert.ok(html.includes('data-client="' + client + '"'), client);
   assert.ok(html.includes('/stock-research-agent') && html.includes('/property-due-diligence-agent'));
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');

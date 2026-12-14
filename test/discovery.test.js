@@ -97,7 +97,7 @@ test('worker tools/list returns the shared definitions and GET /mcp is 405', asy
 test('worker serves docs, policies, discovery files, and icons', async () => {
   const home = await workerCall('/');
   assert.equal(home.status, 200);
-  assert.match(home.text, /ZapToll: Pay-per-call MCP server for web search, stocks, crypto &amp; SEC data/);
+  assert.match(home.text, /ZapToll: live stock, crypto, web and property data for AI assistants/);
   assert.match(home.text, /name="description"/);
   assert.match(home.text, /rel="canonical" href="https:\/\/zaptoll.com\/"/);
   assert.match(home.text, /property="og:title"/);

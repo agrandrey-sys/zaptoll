@@ -24,7 +24,7 @@ test('static UI and pricing are served', async () => {
     const html = await home.text();
     assert.equal(home.status, 200);
     assert.match(html, /ZapToll/);
-    assert.match(html, /Generate instant API key/);
+    assert.match(html, /Get your free key/);
     assert.match(html, /\/v1\/web\/read/);
     assert.match(html, /\/v1\/market\/pulse/);
     assert.match(html, /\/v1\/records\/entity/);

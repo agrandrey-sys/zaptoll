@@ -17,7 +17,7 @@ function money(credits) {
 function setBalance(credits) {
   const n = Number(credits);
   if (!Number.isFinite(n)) return;
-  $('balance-pill').textContent = `${n.toLocaleString()} credits · ${money(n)}`;
+  $('balance-pill').textContent = `Your balance: $${(n / 1000).toFixed(2)}`;
   $('balance-credits').textContent = n.toLocaleString();
   $('balance-usd').textContent = money(n);
   const pct = Math.max(0, Math.min(100, (n / state.starter) * 100));
@@ -444,7 +444,7 @@ fetch('/v1/config').then((res) => res.json()).then((config) => {
     const pretty = Number.isFinite(amount)
       ? (amount.toFixed(3).endsWith('0') ? `$${amount.toFixed(2)}` : `$${amount.toFixed(3)}`)
       : `$${config.starter_usd}`;
-    $('generate-key').textContent = `Generate instant API key — ${pretty} free`;
+    $('generate-key').textContent = `Make a new key (${pretty} free)`;
   }
   $('sandbox-banner').hidden = !config.sandbox_topup;
   $('topup').hidden = !config.sandbox_topup;
@@ -462,10 +462,10 @@ fetch('/v1/config').then((res) => res.json()).then((config) => {
 
 /* ---- Live demo (no key) ---- */
 const DEMO = {
-  stock_quote: { label: 'US tickers, up to 5', value: 'NVDA,AAPL,MSFT', field: 'tickers', hint: 'Delayed up to 15 minutes. Costs 3 credits with a key.' },
-  market_pulse: { label: 'Crypto symbols, up to 4', value: 'BTC,ETH,SOL', field: 'assets', hint: 'Prices in US dollars. Costs 3 credits with a key.' },
-  web_search: { label: 'What do you want to find?', value: 'latest news on NVIDIA earnings', field: 'query', hint: 'Top 3 results here, up to 10 with a key. Costs 10 credits with a key.' },
-  property_lookup: { label: 'US street address', value: '233 S Wacker Dr, Chicago, IL 60606', field: 'address', hint: 'Address check, FEMA flood zone and neighborhood figures. Costs 50 credits with a key.' },
+  stock_quote: { label: 'Stock symbols, up to 5 (for example NVDA for Nvidia)', value: 'NVDA,AAPL,MSFT', field: 'tickers', hint: 'Prices are up to 15 minutes delayed. With your key this costs $0.003.' },
+  market_pulse: { label: 'Crypto symbols, up to 4', value: 'BTC,ETH,SOL', field: 'assets', hint: 'Prices in US dollars. With your key this costs $0.003.' },
+  web_search: { label: 'What should it search the web for?', value: 'latest news on NVIDIA earnings', field: 'query', hint: 'Top 3 results here, up to 10 with your key. With your key this costs $0.01.' },
+  property_lookup: { label: 'US street address', value: '233 S Wacker Dr, Chicago, IL 60606', field: 'address', hint: 'Checks the address, the official flood zone and neighborhood home values, rent and income. With your key this costs $0.05.' },
 };
 const demoState = { tool: 'stock_quote', busy: false };
 
@@ -612,7 +612,7 @@ bindTabs('#demo-tabs .tab', 'demo', setDemoTool);
 $('demo-raw-toggle').addEventListener('click', () => {
   const raw = $('demo-raw');
   raw.hidden = !raw.hidden;
-  $('demo-raw-toggle').textContent = raw.hidden ? 'Show raw JSON' : 'Hide raw JSON';
+  $('demo-raw-toggle').textContent = raw.hidden ? 'Show the raw data (for developers)' : 'Hide the raw data';
 });
 bindTabs('#connect-tabs .tab', 'client', (name) => {
   state.client = name;
