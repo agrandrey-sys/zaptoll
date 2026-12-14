@@ -33,6 +33,18 @@ On Glama you can browse the tools, check the quality score, and try the server i
 
 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
 
+## Try it free, then connect in a minute
+
+- **Live demo, no key:** the homepage [zaptoll.com/#demo](https://zaptoll.com/#demo) runs four real tools (stock quote, crypto price, web search, property check). Limits: 5 tries per visitor per day, plus a small daily cap for everyone. The same thing over HTTP: `POST https://zaptoll.com/v1/demo` with `{"tool":"stock_quote","arguments":{"tickers":"NVDA"}}`, and `GET /v1/demo/status` for tries left.
+- **Free key:** `POST https://zaptoll.com/v1/keys` returns a key with **$5 (5,000 credits, about 500 searches), no card, no signup**.
+- **Connect (copy and paste):**
+  - Claude Code: `claude mcp add --transport http zaptoll https://zaptoll.com/mcp --header "Authorization: Bearer YOUR_KEY"`
+  - Claude Desktop: `mcp-remote` config, shown on the homepage with your key filled in
+  - Cursor: one-click "Add to Cursor" deeplink on the homepage, or `.cursor/mcp.json` below
+  - OpenAI API: Responses API `mcp` tool with an `Authorization` header. The ChatGPT app connector screen needs OAuth, which ZapToll does not offer yet.
+- **Guides with real sample output:** [stock research agent](https://zaptoll.com/stock-research-agent), [property due-diligence agent](https://zaptoll.com/property-due-diligence-agent).
+- **For agents and crawlers:** [/llms.txt](https://zaptoll.com/llms.txt), [/llms-full.txt](https://zaptoll.com/llms-full.txt) (every tool, arguments, prices, sample calls), [/.well-known/mcp.json](https://zaptoll.com/.well-known/mcp.json), [/.well-known/mcp/server-card.json](https://zaptoll.com/.well-known/mcp/server-card.json) (with the tool list and input schemas, for Smithery), [/openapi.json](https://zaptoll.com/openapi.json). The MCP `initialize` reply includes plain instructions on which tool to pick and how to get a free key.
+
 ## Quick start
 
 1. Get a key (includes $5 free credits):
@@ -221,6 +233,8 @@ Copy `.env.example`. The process reads the environment directly. There is no dot
 | `USDC_SOLANA_DEPOSIT_ADDRESS` / `USDC_BASE_DEPOSIT_ADDRESS` | empty | Solana address the Worker cron watches (and shows in `/v1/config`). Base is display-only and still uses the webhook |
 | `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | JSON-RPC for the Worker’s built-in Solana USDC watcher |
 | `PARCEL_PROVIDER_URL` | empty | Reserved for a county parcel adapter |
+| `DEMO_IP_DAILY` / `DEMO_GLOBAL_DAILY` | `5` / `300` | Live demo tries per visitor and for everyone, per UTC day. Per-tool caps are in `src/demo.js`. Web search is kept low (15/day) because it costs real money upstream |
+| `DEMO_DISABLED` | empty | Set to `1` to switch the homepage demo off |
 | `ZAPTOLL_TEST_MODE` | `0` | Enables `POST /v1/_test/ping`. Leave off. |
 
 API keys are stored as SHA-256 hashes. The raw `zt_live_…` value is returned once.

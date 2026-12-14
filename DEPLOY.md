@@ -23,6 +23,8 @@ npx wrangler deploy
 
 `wrangler deploy` publishes the Worker and attaches `zaptoll.com` and `api.zaptoll.com`. Cloudflare issues the certificates. No other host is required.
 
+Migration `0003_demo.sql` adds the `demo_usage` counters table for the homepage live demo (`POST /v1/demo`). Apply it before deploying. The demo is off (and the homepage hides it) if the table is missing. Env vars: `DEMO_IP_DAILY` (default 5), `DEMO_GLOBAL_DAILY` (default 300), `DEMO_DISABLED=1` to switch it off.
+
 Confirm:
 
 ```bash

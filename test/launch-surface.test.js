@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { MCP_TOOLS, TOOL_EXAMPLES } from '../src/mcp-tools.js';
+import { AGENT_INSTRUCTIONS, renderSite } from '../src/site.js';
+
+test('use-case pages render real samples and are in sitemap and llms.txt', () => {
+  for (const path of ['/stock-research-agent', '/property-due-diligence-agent']) {
+    const page = renderSite(path);
+    assert.ok(page, path);
+    assert.match(page.body, /Real output, captured December 14, 2026/);
+    assert.match(page.body, /Honest limits/);
+    assert.match(page.body, /Free to start/);
+    assert.ok(renderSite('/sitemap.xml').body.includes(path));
+    assert.ok(renderSite('/llms.txt').body.includes(path));
+  }
+  assert.match(renderSite('/stock-research-agent').body, /NVIDIA/);
+  assert.match(renderSite('/property-due-diligence-agent').body, /FEMA/);
+});
+
+test('every tool has a sample call whose arguments exist in its schema', () => {
+  for (const tool of MCP_TOOLS) {
+    const example = TOOL_EXAMPLES[tool.name];
+    assert.ok(example, tool.name);
+    for (const key of Object.keys(example.arguments)) {
+      assert.ok(tool.inputSchema.properties[key], tool.name + '.' + key);
+    }
+    assert.match(tool.description, /Example arguments:/);
+    assert.match(tool.description, /Do not use/);
+  }
+});
+
+test('llms-full.txt documents every tool and the free key', () => {
+  const body = renderSite('/llms-full.txt').body;
+  for (const tool of MCP_TOOLS) assert.ok(body.includes('### ' + tool.name), tool.name);
+  assert.match(body, /POST https:\/\/zaptoll\.com\/v1\/keys|-X POST https:\/\/zaptoll\.com\/v1\/keys/);
+  assert.match(body, /5,000 credits/);
+  assert.doesNotMatch(body, /zt_live_[A-Za-z0-9]{20}/);
+});
+
+test('/.well-known/mcp.json and the server card list tools', () => {
+  const found = JSON.parse(renderSite('/.well-known/mcp.json').body);
+  assert.equal(found.endpoint, 'https://zaptoll.com/mcp');
+  assert.equal(found.auth.keyEndpoint, 'https://zaptoll.com/v1/keys');
+  assert.equal(found.tools.length, MCP_TOOLS.length);
+  const card = JSON.parse(renderSite('/.well-known/mcp/server-card.json').body);
+  assert.equal(card.tools.length, MCP_TOOLS.length);
+  assert.ok(card.tools.every((tool) => tool.name && tool.description && tool.inputSchema));
+  assert.equal(card.serverInfo.name, 'com.zaptoll/mcp');
+  assert.equal(card.authentication.required, true);
+  assert.match(AGENT_INSTRUCTIONS, /POST https:\/\/zaptoll\.com\/v1\/keys/);
+});
+
+test('homepage headlines the free tier, has the demo and every client tab', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /\$5 free<\/strong> · about 500 searches · no card/);
+  assert.match(html, /id="demo"/);
+  for (const client of ['claude-code', 'claude-desktop', 'cursor', 'openai', 'generic']) assert.ok(html.includes('data-client="' + client + '"'), client);
+  assert.ok(html.includes('/stock-research-agent') && html.includes('/property-due-diligence-agent'));
+  const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install/);
+});

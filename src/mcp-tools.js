@@ -45,10 +45,10 @@ const billed = {
   },
 };
 
-const authNote = 'Requires Authorization: Bearer with a zt_live API key from POST /v1/keys. 60 calls per minute per key.';
+const authNote = 'Requires Authorization: Bearer with a zt_live API key. No key yet? POST https://zaptoll.com/v1/keys (no body, no card) returns a free key with $5 of credits. 60 calls per minute per key.';
 const balanceNote = 'A balance below the price returns an error and does not change the balance. Upstream failures are refunded.';
 
-export const MCP_TOOLS = [
+const RAW_TOOLS = [
   {
     name: 'web_read',
     title: 'Read a public web page as Markdown',
@@ -671,3 +671,28 @@ export const MCP_TOOLS = [
     },
   },
 ];
+
+/**
+ * One realistic call per tool. Shown in tool descriptions, /llms-full.txt and the server card,
+ * so a model sees how to fill the arguments before it calls.
+ */
+export const TOOL_EXAMPLES = {
+  web_read: { arguments: { url: 'https://example.com/pricing' }, note: 'Returns the page as Markdown. Chain it after web_search: search to find a URL, then read it.' },
+  web_search: { arguments: { query: 'NVIDIA latest quarterly results', count: 5 }, note: 'Returns titles, URLs and snippets. Follow up with web_read on the best URL.' },
+  stock_quote: { arguments: { tickers: 'NVDA,AAPL,MSFT' }, note: 'One charge covers up to 5 tickers. Delayed up to 15 minutes.' },
+  market_pulse: { arguments: { assets: 'BTC,ETH,SOL' }, note: 'Crypto prices in USD. Leave arguments empty for BTC, ETH and SOL.' },
+  records_entity: { arguments: { ticker: 'NVDA' }, note: 'Use q for a company name ("Apple Inc") or cik for a number. Returns official SEC identity and recent filings.' },
+  page_screenshot: { arguments: { url: 'https://example.com', full_page: false }, note: 'Returns an image. Use web_read instead when you only need the text.' },
+  pdf_extract: { arguments: { url: 'https://www.sec.gov/files/formd.pdf', max_chars: 5000 }, note: 'Returns text split by page. Public PDFs up to 10 MB.' },
+  property_lookup: { arguments: { address: '233 S Wacker Dr, Chicago, IL 60606' }, note: 'Returns the verified address, FEMA flood zone and census-tract neighborhood figures. Not owner or sale data.' },
+  wallet_balance: { arguments: {}, note: 'Free. Returns the credit balance for the key on this connection.' },
+};
+
+export const MCP_TOOLS = RAW_TOOLS.map((tool) => {
+  const example = TOOL_EXAMPLES[tool.name];
+  if (!example) return tool;
+  return {
+    ...tool,
+    description: tool.description + ' Example arguments: ' + JSON.stringify(example.arguments) + '. ' + example.note,
+  };
+});

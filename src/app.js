@@ -218,7 +218,7 @@ export function createApp(overrides = {}) {
       let raw = null;
       if (typeof header === 'string' && header.toLowerCase().startsWith('bearer ')) raw = header.slice(7).trim();
       else if (typeof headerKey === 'string' && headerKey.trim()) raw = headerKey.trim();
-      if (!raw) throw new HttpError(401, 'unauthorized', 'Missing API key. Create one with POST /v1/keys.');
+      if (!raw) throw new HttpError(401, 'unauthorized', 'Missing API key. Get a free one (5,000 credits = $5, no card) with POST https://zaptoll.com/v1/keys, then send it as Authorization: Bearer <key>.');
       const key = billing.getKeyByHash(hashKey(raw));
       if (!key) throw new HttpError(401, 'unauthorized', 'Invalid API key.');
       rate = hitLimit(`key:${key.id}`, config.rateLimitPerMin, 60_000);

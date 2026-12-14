@@ -8,12 +8,13 @@ import { parseSearchArgs, webSearch } from './search.js';
 import { parseTickers, stockQuotes } from './quotes.js';
 import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
 import { parsePropertyArgs, propertyLookup } from './property.js';
+import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
 import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
 import { MCP_TOOLS } from './mcp-tools.js';
-import { renderSite } from './site.js';
+import { AGENT_INSTRUCTIONS, renderSite } from './site.js';
 import { createCheckoutSession } from './stripe.js';
 import { VERSION } from './version.js';
 
@@ -154,7 +155,7 @@ async function requireKey(request, billing, config) {
   const raw = header.toLowerCase().startsWith('bearer ')
     ? header.slice(7).trim()
     : (request.headers.get('x-api-key') || '').trim();
-  if (!raw) throw new HttpError(401, 'unauthorized', 'Missing API key. Create one with POST /v1/keys.');
+  if (!raw) throw new HttpError(401, 'unauthorized', 'Missing API key. Get a free one (5,000 credits = $5, no card) with POST https://zaptoll.com/v1/keys, then send it as Authorization: Bearer <key>.');
   const key = await billing.getKeyByHash(await sha256Hex(raw));
   if (!key) throw new HttpError(401, 'unauthorized', 'Invalid API key.');
   const rate = hitLimit(`key:${key.id}`, config.rateLimitPerMin, 60_000);
@@ -330,6 +331,7 @@ async function handleMcp(request, ctx) {
       protocolVersion: supported.includes(requested) ? requested : '2025-03-26',
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'zaptoll', version: VERSION },
+      instructions: AGENT_INSTRUCTIONS,
     }, stream);
   }
   if (method === 'ping') return mcpResult(id, {}, stream);
@@ -501,6 +503,10 @@ export async function handleRequest(request, env = {}, deps = {}) {
 
     if (request.method === 'GET' && (url.pathname === '/health' || url.pathname === '/healthz')) {
       return jsonResponse({ ok: true, service: 'zaptoll', version: VERSION, runtime: 'cloudflare-workers' }, 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/demo/status') {
+      const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+      return jsonResponse(await demoStatus(env.DB, ip, env), 200);
     }
     if (request.method === 'GET' && url.pathname === '/v1/pricing') return jsonResponse(pricingDocument(config.starterCredits), 200);
     if (request.method === 'GET' && url.pathname === '/v1/config') return jsonResponse(publicConfig(config), 200);
@@ -694,6 +700,33 @@ export async function handleRequest(request, env = {}, deps = {}) {
         hash: await fingerprintHash(search),
       }, () => webSearch(search, fetchImpl, config));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/demo') {
+      // Free homepage demo. No key, no ledger. Limits live in D1 (see src/demo.js).
+      const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+      const burst = hitLimit(`demo:${ip}`, 20, 60_000);
+      if (!burst.ok) throw new HttpError(429, 'rate_limited', 'Too many requests. Slow down and retry.', { retry_after: burst.retryAfter });
+      const parsed = parseDemoRequest(body || {});
+      const release = await claimDemoTry(env.DB, ip, parsed.tool, env);
+      let output;
+      try {
+        output = await runDemoTool(parsed, { fetchImpl, config, runMarket: (assets) => runMarket({ ...ctx, deps: { fetchImpl } }, assets, '') });
+      } catch (err) {
+        await release();
+        throw err;
+      }
+      const { charge_free: _free, ...result } = output;
+      const status = await demoStatus(env.DB, ip, env);
+      const limits = demoLimits(env);
+      return jsonResponse({
+        demo: true,
+        tool: parsed.tool,
+        result,
+        remaining: status.remaining,
+        limit_per_visitor: limits.ip,
+        resets_at: status.resets_at,
+        get_a_key: { url: `${config.publicUrl || new URL(request.url).origin}/#connect`, message: 'Free key: $5 of credits, no card.' },
+      }, 200, { 'x-request-id': requestId });
     }
     if (request.method === 'POST' && url.pathname === '/v1/web/screenshot') {
       const key = await requireKey(request, billing, config);

@@ -54,6 +54,8 @@
       ZapToll
     </a>
     <nav>
+      <a href="#demo" id="nav-demo" hidden>Try it free</a>
+      <a href="#connect">Connect</a>
       <a href="/pricing">Pricing</a>
       <a href="#playground">Playground</a>
       <a href="/docs">Docs</a>
@@ -63,9 +65,10 @@
 
   <main id="top">
     <section class="hero">
-      <p class="eyebrow">Bot-to-bot service credits</p>
+      <p class="eyebrow">Data tools for AI agents</p>
       <h1>One key. One balance.<br>Pay per call.</h1>
-      <p class="lede">Micro-priced tools for AI agents, at zaptoll.com and zaptoll.ai. No seats and no monthly minimum. One credit is a tenth of a cent, and a failed upstream call is refunded. The playground mints a free starter key in this browser, so you can try a call without signing up.</p>
+      <p class="badge"><strong>$5 free</strong> · about 500 searches · no card</p>
+      <p class="lede">Web search, stock quotes, crypto prices, SEC filings, PDFs and US property checks, for your AI agent, from one key. Pay per call, a fraction of a cent each. No seats, no monthly minimum, and a failed upstream call is refunded. Your free key is created in this browser, so there is no signup.</p>
       <div class="hero-actions">
         <button id="generate-key" class="primary" type="button">Generate instant API key — $5 free</button>
         <a class="ghost" href="#playground">Open the playground</a>
@@ -92,25 +95,77 @@
       </form>
     </section>
 
+    <section id="demo" class="section" hidden>
+      <div class="section-head">
+        <h2>Try it now. No key, no signup.</h2>
+        <p>These are the real tools, returning live data. <strong id="demo-left">5</strong> free tries left today.</p>
+      </div>
+      <div class="tabs" role="tablist" id="demo-tabs">
+        <button type="button" class="tab active" data-demo="stock_quote" role="tab" aria-selected="true">Stock quote</button>
+        <button type="button" class="tab" data-demo="market_pulse" role="tab" aria-selected="false">Crypto price</button>
+        <button type="button" class="tab" data-demo="web_search" role="tab" aria-selected="false">Web search</button>
+        <button type="button" class="tab" data-demo="property_lookup" role="tab" aria-selected="false">Property check</button>
+      </div>
+      <div class="demo-box">
+        <form id="demo-form">
+          <label id="demo-label" for="demo-input">US tickers, up to 5</label>
+          <div class="demo-row">
+            <input id="demo-input" value="NVDA,AAPL,MSFT" spellcheck="false" autocomplete="off" maxlength="200">
+            <button type="submit" id="demo-run">Run it</button>
+          </div>
+          <p id="demo-hint" class="hint">Delayed up to 15 minutes. Costs 3 credits with a key.</p>
+        </form>
+        <div id="demo-out" class="demo-out" aria-live="polite"></div>
+        <div id="demo-cta" class="demo-cta" hidden>
+          <p><strong>Like it? Get your free key.</strong> $5 free, about 500 searches, no card. Connect it to your agent in under a minute.</p>
+          <a class="primary-link" href="#connect">Get your free key</a>
+          <button type="button" id="demo-raw-toggle" class="ghost-btn">Show raw JSON</button>
+        </div>
+        <pre id="demo-raw" class="result" hidden></pre>
+      </div>
+    </section>
+
     <section id="connect" class="section">
       <div class="section-head">
-        <h2>Connect in Claude / Cursor</h2>
-        <p>Remote MCP at <code>https://zaptoll.com/mcp</code>. Streamable HTTP, header <code>Authorization: Bearer zt_live_…</code>. The playground key below is the one to paste.</p>
+        <h2>Connect in Claude / Cursor / ChatGPT in under a minute</h2>
+        <p>Your free key is already filled in below. Pick your app, copy, paste. The server is remote MCP at <code>https://zaptoll.com/mcp</code>.</p>
       </div>
+      <div class="tabs" role="tablist" id="connect-tabs">
+        <button type="button" class="tab active" data-client="claude-code" role="tab" aria-selected="true">Claude Code</button>
+        <button type="button" class="tab" data-client="claude-desktop" role="tab" aria-selected="false">Claude Desktop</button>
+        <button type="button" class="tab" data-client="cursor" role="tab" aria-selected="false">Cursor</button>
+        <button type="button" class="tab" data-client="openai" role="tab" aria-selected="false">ChatGPT / OpenAI</button>
+        <button type="button" class="tab" data-client="generic" role="tab" aria-selected="false">Any MCP client</button>
+      </div>
+      <p id="connect-note" class="hint"></p>
       <div class="snippet-bar">
-        <span>mcp.json</span>
-        <button id="copy-connect" type="button">Copy</button>
+        <span id="connect-file">terminal</span>
+        <span class="bar-actions">
+          <a id="cursor-add" class="primary-link" href="#" hidden>Add to Cursor</a>
+          <button id="copy-connect" type="button">Copy</button>
+        </span>
       </div>
-      <pre id="connect-snippet" class="snippet">{
-  "mcpServers": {
-    "zaptoll": {
-      "url": "https://zaptoll.com/mcp",
-      "headers": {
-        "Authorization": "Bearer zt_live_YOUR_KEY"
-      }
-    }
-  }
-}</pre>
+      <pre id="connect-snippet" class="snippet">claude mcp add --transport http zaptoll https://zaptoll.com/mcp --header "Authorization: Bearer zt_live_YOUR_KEY"</pre>
+      <p class="hint">Not sure it worked? Ask your agent: "Use ZapToll to get the price of NVDA." <a href="/llms-full.txt">Machine-readable tool reference</a> · <a href="/.well-known/mcp/server-card.json">server card</a></p>
+    </section>
+
+    <section id="guides" class="section">
+      <div class="section-head">
+        <h2>Build something with it</h2>
+        <p>Two ready-made recipes, with sample calls and real outputs.</p>
+      </div>
+      <div class="price-grid guide-grid">
+        <article>
+          <p class="tool">Stock research agent</p>
+          <p>Price, SEC filings and news in one run, about 2.3 cents.</p>
+          <p><a class="primary-link" href="/stock-research-agent">See the recipe</a></p>
+        </article>
+        <article>
+          <p class="tool">Property due-diligence agent</p>
+          <p>Verify an address, check the FEMA flood zone, size up the neighborhood, about 6 cents.</p>
+          <p><a class="primary-link" href="/property-due-diligence-agent">See the recipe</a></p>
+        </article>
+      </div>
     </section>
 
     <section id="pricing" class="section">

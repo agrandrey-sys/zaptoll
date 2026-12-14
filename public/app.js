@@ -3,6 +3,7 @@ const state = {
   starter: 5000,
   config: null,
   snippet: 'curl',
+  client: 'claude-code',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -85,10 +86,58 @@ console.log(page.status, (await page.json()).balance_credits);`,
   };
 }
 
+const CLIENTS = {
+  'claude-code': {
+    file: 'terminal',
+    note: 'Run this once in your terminal. Claude Code has the tools in your next session.',
+    text: (key, origin) => 'claude mcp add --transport http zaptoll ' + origin + '/mcp --header "Authorization: Bearer ' + key + '"',
+  },
+  'claude-desktop': {
+    file: 'claude_desktop_config.json',
+    note: 'Claude Desktop: Settings, Developer, Edit Config. Paste this, save, restart. Needs Node.js installed (it uses the mcp-remote helper).',
+    text: (key, origin) => JSON.stringify({
+      mcpServers: {
+        zaptoll: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', origin + '/mcp', '--header', 'Authorization:${ZAPTOLL_AUTH}'],
+          env: { ZAPTOLL_AUTH: 'Bearer ' + key },
+        },
+      },
+    }, null, 2),
+  },
+  cursor: {
+    file: '.cursor/mcp.json',
+    note: 'Press Add to Cursor and confirm. Or paste this into .cursor/mcp.json.',
+    text: (key, origin) => JSON.stringify({ mcpServers: { zaptoll: { url: origin + '/mcp', headers: { Authorization: 'Bearer ' + key } } } }, null, 2),
+  },
+  openai: {
+    file: 'python',
+    note: 'Works with the OpenAI API (Responses API). The ChatGPT app connector screen only supports OAuth sign-in, which ZapToll does not offer yet, so use the API.',
+    text: (key, origin) => 'from openai import OpenAI\n\nclient = OpenAI()\nresp = client.responses.create(\n    model="gpt-4.1",\n    tools=[{\n        "type": "mcp",\n        "server_label": "zaptoll",\n        "server_url": "' + origin + '/mcp",\n        "headers": {"Authorization": "Bearer ' + key + '"},\n        "require_approval": "never",\n    }],\n    input="What is NVDA trading at, and what are the latest SEC filings?",\n)\nprint(resp.output_text)',
+  },
+  generic: {
+    file: 'mcp.json',
+    note: 'Any client that supports remote MCP (Streamable HTTP) with a custom header.',
+    text: (key, origin) => JSON.stringify({ mcpServers: { zaptoll: { url: origin + '/mcp', headers: { Authorization: 'Bearer ' + key } } } }, null, 2),
+  },
+};
+
+function cursorLink(key) {
+  const config = btoa(JSON.stringify({ url: location.origin + '/mcp', headers: { Authorization: 'Bearer ' + key } }));
+  return 'cursor://anysphere.cursor-deeplink/mcp/install?name=zaptoll&config=' + encodeURIComponent(config);
+}
+
 function renderConnect() {
   const node = $('connect-snippet');
   if (!node) return;
-  node.textContent = JSON.stringify(connectConfig(keyOrPlaceholder()), null, 2);
+  const key = keyOrPlaceholder();
+  const client = CLIENTS[state.client] || CLIENTS['claude-code'];
+  node.textContent = client.text(key, location.origin);
+  $('connect-file').textContent = client.file;
+  $('connect-note').textContent = client.note;
+  const add = $('cursor-add');
+  add.hidden = state.client !== 'cursor';
+  add.href = cursorLink(key);
 }
 
 function renderSnippet() {
@@ -409,5 +458,165 @@ fetch('/v1/config').then((res) => res.json()).then((config) => {
   if (config.usdc_base_deposit_address) rails.push(`Base USDC: ${config.usdc_base_deposit_address}`);
   $('rail-note').textContent = rails.join(' ');
 }).catch(() => {});
+
+
+/* ---- Live demo (no key) ---- */
+const DEMO = {
+  stock_quote: { label: 'US tickers, up to 5', value: 'NVDA,AAPL,MSFT', field: 'tickers', hint: 'Delayed up to 15 minutes. Costs 3 credits with a key.' },
+  market_pulse: { label: 'Crypto symbols, up to 4', value: 'BTC,ETH,SOL', field: 'assets', hint: 'Prices in US dollars. Costs 3 credits with a key.' },
+  web_search: { label: 'What do you want to find?', value: 'latest news on NVIDIA earnings', field: 'query', hint: 'Top 3 results here, up to 10 with a key. Costs 10 credits with a key.' },
+  property_lookup: { label: 'US street address', value: '233 S Wacker Dr, Chicago, IL 60606', field: 'address', hint: 'Address check, FEMA flood zone and neighborhood figures. Costs 50 credits with a key.' },
+};
+const demoState = { tool: 'stock_quote', busy: false };
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function usd(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? '$' + n.toLocaleString(undefined, { maximumFractionDigits: n < 1 ? 4 : 2 }) : String(value);
+}
+
+function kv(rows) {
+  const list = el('dl', 'kv');
+  for (const [k, v] of rows) {
+    if (v === null || v === undefined || v === '') continue;
+    list.append(el('dt', '', k), el('dd', '', String(v)));
+  }
+  return list;
+}
+
+function renderDemoResult(tool, result) {
+  const out = $('demo-out');
+  out.replaceChildren();
+  if (tool === 'stock_quote') {
+    for (const q of result.quotes || []) {
+      const card = el('div', 'dcard');
+      card.append(el('div', 'dsym', q.symbol), el('div', 'dname', q.name || ''), el('div', 'dprice', usd(q.price)));
+      const pct = Number(q.change_pct);
+      card.append(el('div', 'dchg ' + (pct >= 0 ? 'up' : 'down'), (pct >= 0 ? '+' : '') + (Number.isFinite(pct) ? pct.toFixed(2) : '?') + '% today'));
+      card.append(el('div', 'dmeta', 'Day range ' + usd(q.day_low) + ' to ' + usd(q.day_high)));
+      out.append(card);
+    }
+    if (!(result.quotes || []).length) out.append(el('p', 'hint', 'No quotes came back for those tickers.'));
+  } else if (tool === 'market_pulse') {
+    for (const q of result.quotes || []) {
+      const card = el('div', 'dcard');
+      card.append(el('div', 'dsym', q.symbol), el('div', 'dprice', usd(q.price_usd)));
+      const pct = Number(q.change_24h_pct);
+      if (Number.isFinite(pct)) card.append(el('div', 'dchg ' + (pct >= 0 ? 'up' : 'down'), (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% in 24h'));
+      out.append(card);
+    }
+    if (!(result.quotes || []).length) out.append(el('p', 'hint', 'No prices came back for those symbols.'));
+  } else if (tool === 'web_search') {
+    const list = el('ol', 'hits');
+    for (const r of result.results || []) {
+      const li = el('li');
+      const a = el('a', '', r.title || r.url);
+      a.href = /^https?:\/\//.test(r.url) ? r.url : '#';
+      a.rel = 'noopener nofollow';
+      a.target = '_blank';
+      li.append(a, el('div', 'dmeta', r.url), el('div', '', r.snippet || ''));
+      list.append(li);
+    }
+    out.append(list);
+    if (!(result.results || []).length) out.append(el('p', 'hint', 'No results for that search.'));
+  } else if (tool === 'property_lookup') {
+    const f = result.flood || {};
+    const n = result.neighborhood || {};
+    const g = result.geography || {};
+    const card = el('div', 'dcard wide');
+    card.append(el('div', 'dsym', result.matched_address || 'Address'));
+    card.append(kv([
+      ['County', g.county], ['City', g.place], ['Census tract', g.census_tract],
+      ['FEMA flood zone', f.zone ? f.zone + (f.zone_subtype ? ' (' + f.zone_subtype.toLowerCase() + ')' : '') : 'unavailable right now'],
+      ['In a special flood hazard area', f.zone ? (f.special_flood_hazard_area ? 'Yes' : 'No') : null],
+      ['Neighborhood median home value', n.median_home_value_usd ? usd(n.median_home_value_usd) : null],
+      ['Neighborhood median rent', n.median_gross_rent_usd ? usd(n.median_gross_rent_usd) : null],
+      ['Neighborhood median income', n.median_household_income_usd ? usd(n.median_household_income_usd) : null],
+    ]));
+    out.append(card);
+  }
+}
+
+function setDemoTool(tool) {
+  demoState.tool = tool;
+  const spec = DEMO[tool];
+  $('demo-label').textContent = spec.label;
+  $('demo-input').value = spec.value;
+  $('demo-hint').textContent = spec.hint;
+  $('demo-out').replaceChildren();
+  $('demo-cta').hidden = true;
+  $('demo-raw').hidden = true;
+}
+
+function setDemoLeft(remaining) {
+  if (typeof remaining === 'number') $('demo-left').textContent = String(remaining);
+}
+
+async function runDemo(event) {
+  event.preventDefault();
+  if (demoState.busy) return;
+  demoState.busy = true;
+  const run = $('demo-run');
+  run.disabled = true;
+  run.textContent = 'Running…';
+  const tool = demoState.tool;
+  const spec = DEMO[tool];
+  const out = $('demo-out');
+  try {
+    const res = await fetch('/v1/demo', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool, arguments: { [spec.field]: $('demo-input').value.trim() } }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      out.replaceChildren(el('p', 'hint warn', (body.error && body.error.message) || 'The demo could not run that. Try again in a moment.'));
+      $('demo-cta').hidden = false;
+      $('demo-raw').hidden = true;
+      return;
+    }
+    renderDemoResult(tool, body.result || {});
+    setDemoLeft(body.remaining);
+    $('demo-raw').textContent = JSON.stringify(body.result, null, 2);
+    $('demo-cta').hidden = false;
+  } catch {
+    out.replaceChildren(el('p', 'hint warn', 'Could not reach the demo. Check your connection and try again.'));
+  } finally {
+    demoState.busy = false;
+    run.disabled = false;
+    run.textContent = 'Run it';
+  }
+}
+
+fetch('/v1/demo/status').then((res) => (res.ok ? res.json() : null)).then((status) => {
+  if (!status || !status.enabled) return;
+  $('demo').hidden = false;
+  $('nav-demo').hidden = false;
+  setDemoLeft(status.remaining);
+  if (status.remaining <= 0 || status.demo_full_today) {
+    $('demo-out').replaceChildren(el('p', 'hint warn', status.remaining <= 0
+      ? 'You have used today\'s free tries. Your free key has $5 of credits and no daily cap.'
+      : 'Today\'s free demo is used up for everyone. Your free key has $5 of credits.'));
+    $('demo-cta').hidden = false;
+  }
+}).catch(() => {});
+
+$('demo-form').addEventListener('submit', runDemo);
+bindTabs('#demo-tabs .tab', 'demo', setDemoTool);
+$('demo-raw-toggle').addEventListener('click', () => {
+  const raw = $('demo-raw');
+  raw.hidden = !raw.hidden;
+  $('demo-raw-toggle').textContent = raw.hidden ? 'Show raw JSON' : 'Hide raw JSON';
+});
+bindTabs('#connect-tabs .tab', 'client', (name) => {
+  state.client = name;
+  renderConnect();
+});
 
 keyReady.catch(() => {});
