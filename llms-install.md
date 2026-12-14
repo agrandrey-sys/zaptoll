@@ -42,6 +42,9 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `stock_quote`: 3 credits. Delayed US quotes for up to 5 tickers.
 - `market_pulse`: 3 credits. Crypto USD prices.
 - `records_entity`: 10 credits. SEC filer lookup with recent filings.
+- `page_screenshot`: 5 credits. Real-browser screenshot of a public page (JPEG or PNG).
+- `pdf_extract`: 20 credits. Public PDF (up to 10 MB) to Markdown text, by page.
+- `property_lookup`: 50 credits. US address check: geocode, county and census tract, FEMA flood zone, neighborhood home value, rent, and income.
 - `wallet_balance`: free.
 
 Failed upstream calls are refunded. When credits run out the server answers 402 and charges nothing. Top up by card or with USDC on Solana: https://zaptoll.com/docs
