@@ -504,14 +504,14 @@ function renderDemoResult(tool, result) {
     }
     if (!(result.quotes || []).length) out.append(el('p', 'hint', 'No quotes came back for those tickers.'));
   } else if (tool === 'market_pulse') {
-    for (const q of result.quotes || []) {
+    for (const q of result.crypto || []) {
       const card = el('div', 'dcard');
       card.append(el('div', 'dsym', q.symbol), el('div', 'dprice', usd(q.price_usd)));
       const pct = Number(q.change_24h_pct);
       if (Number.isFinite(pct)) card.append(el('div', 'dchg ' + (pct >= 0 ? 'up' : 'down'), (pct >= 0 ? '+' : '') + pct.toFixed(2) + '% in 24h'));
       out.append(card);
     }
-    if (!(result.quotes || []).length) out.append(el('p', 'hint', 'No prices came back for those symbols.'));
+    if (!(result.crypto || []).length) out.append(el('p', 'hint', 'No prices came back for those symbols.'));
   } else if (tool === 'web_search') {
     const list = el('ol', 'hits');
     for (const r of result.results || []) {

@@ -288,3 +288,6 @@ footer .glama-badge img { height: 20px; width: auto; display: block; }
 .guide-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 #demo-raw { min-height: 0; }
 .prose .snippet { white-space: pre; overflow-x: auto; }
+
+.badge { margin-top: 18px; }
+#connect-snippet { min-height: 0; }
