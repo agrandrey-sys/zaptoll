@@ -62,3 +62,13 @@ test('homepage headlines the free tier, has the demo and every client tab', () =
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install/);
 });
+
+
+test('watchlist MCP guide renders, is in sitemap and llms.txt', () => {
+  const page = renderSite('/guides/stock-watchlist-agent-mcp');
+  assert.ok(page && page.body.includes('tools/call') && page.body.includes('watchlist_brief.py'));
+  assert.ok(page.body.includes('{item[&#39;title&#39;]}\\n') || page.body.includes("\\n    {item"));
+  assert.ok(renderSite('/guides').body.includes('/guides/stock-watchlist-agent-mcp'));
+  assert.ok(renderSite('/sitemap.xml').body.includes('/guides/stock-watchlist-agent-mcp'));
+  assert.ok(renderSite('/llms.txt').body.includes('/guides/stock-watchlist-agent-mcp'));
+});

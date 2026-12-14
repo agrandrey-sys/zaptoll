@@ -45,6 +45,12 @@ On Glama you can browse the tools, check the quality score, and try the server i
 - **Guides with real sample output:** [stock research agent](https://zaptoll.com/stock-research-agent), [property due-diligence agent](https://zaptoll.com/property-due-diligence-agent).
 - **For agents and crawlers:** [/llms.txt](https://zaptoll.com/llms.txt), [/llms-full.txt](https://zaptoll.com/llms-full.txt) (every tool, arguments, prices, sample calls), [/.well-known/mcp.json](https://zaptoll.com/.well-known/mcp.json), [/.well-known/mcp/server-card.json](https://zaptoll.com/.well-known/mcp/server-card.json) (with the tool list and input schemas, for Smithery), [/openapi.json](https://zaptoll.com/openapi.json). The MCP `initialize` reply includes plain instructions on which tool to pick and how to get a free key.
 
+## Guides
+
+- [Build a daily stock and crypto watchlist agent over MCP](docs/guides/stock-watchlist-agent-mcp.md) ([web version](https://zaptoll.com/guides/stock-watchlist-agent-mcp)): raw MCP calls, a 50-line Python client, Claude Code and Cursor setup
+- [Build a stock research agent](https://zaptoll.com/stock-research-agent)
+- [Build a property due-diligence agent](https://zaptoll.com/property-due-diligence-agent)
+
 ## Quick start
 
 1. Get a key (includes $5 free credits):

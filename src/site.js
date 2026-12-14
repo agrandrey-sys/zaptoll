@@ -51,6 +51,7 @@ function layout({ title, description, path, body }) {
     <nav>
       <a href="/#demo">Try it free</a>
       <a href="/docs">Docs</a>
+      <a href="/guides">Guides</a>
       <a href="/pricing">Pricing</a>
       <a href="/#playground">Playground</a>
       <a href="/privacy">Privacy</a>
@@ -478,6 +479,7 @@ for item in news:
 <li>SEC data covers US public filers only.</li>
 <li>Search quality depends on the search provider. A failed or empty call is refunded.</li>
 </ul>
+<p>Next: <a href="/guides/stock-watchlist-agent-mcp">turn this into a daily watchlist agent over MCP</a>.</p>
 <p><a href="/#demo">Try it free on the homepage</a> · <a href="/property-due-diligence-agent">Property due-diligence agent</a> · <a href="/docs">Docs</a></p>`,
   });
 }
@@ -551,7 +553,184 @@ print("Tract median home value:", n["median_home_value_usd"], "| median rent:", 
   });
 }
 
+
+const GUIDE_WATCHLIST_PY = String.raw`"""Daily market watchlist brief over ZapToll MCP.
+
+Usage:
+  export ZAPTOLL_KEY=zt_live_...      # free key: curl -X POST https://zaptoll.com/v1/keys
+  python watchlist_brief.py NVDA MSFT AAPL
+"""
+import json, os, sys
+import requests
+
+MCP_URL = "https://zaptoll.com/mcp"
+HEADERS = {
+    "Authorization": "Bearer " + os.environ["ZAPTOLL_KEY"],
+    "Content-Type": "application/json",
+    "Accept": "application/json, text/event-stream",
+}
+_next_id = 0
+
+
+def call_tool(name, **arguments):
+    """One MCP tools/call. Returns the tool's JSON result as a dict."""
+    global _next_id
+    _next_id += 1
+    body = {"jsonrpc": "2.0", "id": _next_id, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments}}
+    r = requests.post(MCP_URL, headers=HEADERS, json=body, timeout=60)
+    r.raise_for_status()
+    result = r.json()["result"]
+    data = json.loads(result["content"][0]["text"])
+    if result.get("isError"):
+        raise RuntimeError(name + " failed: " + json.dumps(data)[:300])
+    return data
+
+
+tickers = [t.upper() for t in sys.argv[1:6]] or ["NVDA", "MSFT", "AAPL"]
+
+# 1. Prices: one call covers up to 5 tickers (3 credits)
+quotes = call_tool("stock_quote", tickers=",".join(tickers))["quotes"]
+# 2. Crypto backdrop (3 credits)
+crypto = call_tool("market_pulse", assets="BTC,ETH")["crypto"]
+# 3. Biggest mover today gets a closer look
+mover = max(quotes, key=lambda q: abs(q["change_pct"] or 0))
+filer = call_tool("records_entity", ticker=mover["symbol"])["matches"][0]    # 10 credits
+news = call_tool("web_search", query=filer["name"] + " stock news today", count=3)["results"]  # 10 credits
+
+print("WATCHLIST")
+for q in quotes:
+    print(f"  {q['symbol']:<6} {q['price']:>10.2f}  {q['change_pct']:+.2f}%")
+print("CRYPTO")
+for c in crypto:
+    print(f"  {c['symbol']:<6} {float(c['price_usd']):>10.2f}  {c['change_24h_pct']:+.2f}%")
+print(f"BIGGEST MOVER: {mover['symbol']} ({filer['name']})")
+latest = filer["filings"][0]
+print(f"  Latest SEC filing: {latest['form']} filed {latest['filed_at']}  {latest['url']}")
+for item in news:
+    print(f"  - {item['title']}\n    {item['url']}")
+print("Balance left:", call_tool("wallet_balance")["balance_usd"], "USD")
+`;
+
+const GUIDE_WATCHLIST_OUTPUT = "WATCHLIST\n  NVDA       123.62  -3.07%\n  MSFT       428.19  -2.66%\n  AAPL       332.67  -1.77%\n  TSLA       362.57  +3.84%\n  AMZN       253.28  +0.35%\nCRYPTO\n  BTC      45383.56  -4.59%\n  ETH       1378.51  -6.16%\nBIGGEST MOVER: TSLA (Tesla, Inc.)\n  Latest SEC filing: 4 filed 2026-12-08  https://www.sec.gov/Archives/edgar/data/1318605/000110465926135696/xslF345X06/tm2631517-1_4seq1.xml\n  - Why Tesla (TSLA) Stock Is Trading Up Today\n    https://finance.yahoo.com/news/why-tesla-tsla-stock-trading-200550001.html\n  - Tesla (TSLA) Shares Rise on Trade Agreement News\n    https://www.gurufocus.com/news/2845433/tesla-tsla-shares-rise-on-trade-agreement-news\n  - Why Is Tesla (TSLA) Stock Soaring Today\n    https://finviz.com/news/165078/why-is-tesla-tsla-stock-soaring-today\nBalance left: 4.974 USD";
+
+const GUIDE_STOCK_CALL = {"quotes":[{"symbol":"NVDA","name":"NVIDIA Corporation","price":123.62,"change_pct":-3.07,"market_time":"2026-12-14T21:00:00.000Z","delayed":true,"source":"yahoo_finance"},{"symbol":"MSFT","name":"Microsoft Corporation","price":428.19,"change_pct":-2.66,"market_time":"2026-12-14T21:00:01.000Z","delayed":true,"source":"yahoo_finance"}],"delayed":true,"credits_charged":3,"balance_usd":"4.997"};
+
+function pageGuides() {
+  return layout({
+    title: 'ZapToll guides: build AI agents with live market, web and property data',
+    description: 'Step-by-step tutorials for building AI agents on ZapToll MCP tools: stock and crypto watchlists, stock research, property due diligence. Real calls, real outputs.',
+    path: '/guides',
+    body: `<h1>Guides</h1>
+<p>Plain, copy-paste tutorials. Every guide uses real ZapToll calls with real output, and says what the tools can't do.</p>
+<ul>
+<li><a href="/guides/stock-watchlist-agent-mcp">Build a daily stock and crypto watchlist agent over MCP</a>: raw MCP calls, a 50-line Python script, then the same thing in Claude or Cursor. About 2.6 cents per brief.</li>
+<li><a href="/stock-research-agent">Build a stock research agent</a>: price, SEC record and news in three calls.</li>
+<li><a href="/property-due-diligence-agent">Build a property due-diligence agent</a>: address check, FEMA flood zone and neighborhood figures.</li>
+</ul>
+${startBlock()}`,
+  });
+}
+
+function pageGuideWatchlist() {
+  const perRun = PRICES.stockQuote.credits + PRICES.market.credits + PRICES.records.credits + PRICES.webSearch.credits;
+  return layout({
+    title: 'Build a daily stock and crypto watchlist agent over MCP (Python, Claude, Cursor) | ZapToll',
+    description: 'Tutorial: talk to an MCP server with plain JSON-RPC, then build a daily watchlist brief with stock quotes, crypto prices, SEC filings and news. Real calls and output. Free key, no signup.',
+    path: '/guides/stock-watchlist-agent-mcp',
+    body: `<h1>Build a daily stock and crypto watchlist agent over MCP</h1>
+<p>By the end of this guide you will have a script that prints a morning brief for up to five tickers: prices, the crypto backdrop, and a closer look at the day's biggest mover (its latest SEC filing and the news behind the move). You will also see the raw MCP messages underneath, so you can wire the same tools into any agent framework.</p>
+<p>Everything below was run against the live service on ${CAPTURED}. Outputs are real and trimmed.</p>
+
+<h2>What you need</h2>
+<ul>
+<li>Python 3 with <code>requests</code>, or just <code>curl</code>.</li>
+<li>A free ZapToll key. No card, no signup.</li>
+</ul>
+<h2>What it costs</h2>
+<table><thead><tr><th>Step</th><th>Tool</th><th>Credits</th><th>USD</th></tr></thead><tbody>
+<tr><td>Prices for up to 5 tickers</td><td><code>stock_quote</code></td><td>${PRICES.stockQuote.credits}</td><td>$${creditsToUsd(PRICES.stockQuote.credits)}</td></tr>
+<tr><td>BTC and ETH</td><td><code>market_pulse</code></td><td>${PRICES.market.credits}</td><td>$${creditsToUsd(PRICES.market.credits)}</td></tr>
+<tr><td>SEC record of the biggest mover</td><td><code>records_entity</code></td><td>${PRICES.records.credits}</td><td>$${creditsToUsd(PRICES.records.credits)}</td></tr>
+<tr><td>News on the biggest mover</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${creditsToUsd(PRICES.webSearch.credits)}</td></tr>
+<tr><td>Balance check</td><td><code>wallet_balance</code></td><td>0</td><td>free</td></tr>
+<tr><td><strong>One brief</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${creditsToUsd(perRun)}</strong></td></tr>
+</tbody></table>
+<p>The $5 starter balance covers about ${Math.floor(5000 / perRun)} daily briefs. Failed calls are refunded.</p>
+
+<h2>Step 1. Get a key</h2>
+<pre class="snippet">curl -s -X POST ${ORIGIN}/v1/keys -H "Content-Type: application/json" -d '{"label":"watchlist"}'</pre>
+<p>The response contains <code>api_key</code> (starts with <code>zt_live_</code>) and <code>balance_credits: 5000</code>. It is shown once, so store it:</p>
+<pre class="snippet">export ZAPTOLL_KEY=zt_live_YOUR_KEY</pre>
+
+<h2>Step 2. Talk to the MCP server by hand</h2>
+<p>MCP over Streamable HTTP is JSON-RPC in a POST. Seeing it raw once makes every framework easier to debug. Say hello:</p>
+<pre class="snippet">curl -s ${ORIGIN}/mcp \\
+  -H "Authorization: Bearer $ZAPTOLL_KEY" \\
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"watchlist","version":"1"}}}'</pre>
+<p>The server answers with its name, version and short instructions on which tool to pick for which job. Next, list the tools:</p>
+<pre class="snippet">curl -s ${ORIGIN}/mcp -H "Authorization: Bearer $ZAPTOLL_KEY" \\
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \\
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'</pre>
+<p>You get nine tools: <code>web_search</code>, <code>web_read</code>, <code>stock_quote</code>, <code>market_pulse</code>, <code>records_entity</code>, <code>property_lookup</code>, <code>pdf_extract</code>, <code>page_screenshot</code> and <code>wallet_balance</code>, each with an input schema and an example. Now call one:</p>
+<pre class="snippet">curl -s ${ORIGIN}/mcp -H "Authorization: Bearer $ZAPTOLL_KEY" \\
+  -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \\
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"stock_quote","arguments":{"tickers":"NVDA,MSFT"}}}'</pre>
+<p>The answer is a JSON-RPC result whose <code>content[0].text</code> is the tool's JSON. Real output, trimmed to the useful fields:</p>
+<pre class="snippet">${J(GUIDE_STOCK_CALL)}</pre>
+<p>Every paid result reports <code>credits_charged</code> and the balance left, so an agent always knows what it spent.</p>
+
+<h2>Step 3. The watchlist script</h2>
+<p>Save this as <code>watchlist_brief.py</code>. It is a tiny MCP client: one helper that sends <code>tools/call</code>, then four calls.</p>
+<pre class="snippet">${esc(GUIDE_WATCHLIST_PY)}</pre>
+<p>Run it:</p>
+<pre class="snippet">python watchlist_brief.py NVDA MSFT AAPL TSLA AMZN</pre>
+<p>Real output from ${CAPTURED} (after the US close):</p>
+<pre class="snippet">${esc(GUIDE_WATCHLIST_OUTPUT)}</pre>
+
+<h2>Step 4. Let an AI assistant do it instead</h2>
+<p>The script is fixed logic. If you want a model to decide what to look at, connect ZapToll as an MCP server and ask in plain words.</p>
+<p><strong>Claude Code:</strong></p>
+<pre class="snippet">claude mcp add --transport http zaptoll ${ORIGIN}/mcp --header "Authorization: Bearer $ZAPTOLL_KEY"</pre>
+<p><strong>Cursor</strong> (<code>~/.cursor/mcp.json</code>):</p>
+<pre class="snippet">{
+  "mcpServers": {
+    "zaptoll": {
+      "url": "${ORIGIN}/mcp",
+      "headers": { "Authorization": "Bearer zt_live_YOUR_KEY" }
+    }
+  }
+}</pre>
+<p>Then ask: <em>"Give me a morning brief for NVDA, MSFT, AAPL, TSLA and AMZN plus BTC and ETH. For the biggest mover, check its latest SEC filing and find the news behind the move. Cite sources."</em> The assistant picks <code>stock_quote</code>, <code>market_pulse</code>, <code>records_entity</code> and <code>web_search</code> on its own. More clients (Claude Desktop, OpenAI, any MCP client) are on the <a href="/#connect">homepage setup section</a>.</p>
+
+<h2>Step 5. Run it every morning</h2>
+<p>A cron line that runs at 6:45 AM on weekdays and keeps a log:</p>
+<pre class="snippet">45 6 * * 1-5  ZAPTOLL_KEY=zt_live_YOUR_KEY /usr/bin/python3 /path/to/watchlist_brief.py NVDA MSFT AAPL TSLA AMZN &gt;&gt; ~/watchlist.log 2&gt;&amp;1</pre>
+<p>Pipe the output into email, Slack or a chat model if you want it summarized.</p>
+
+<h2>Ideas to extend it</h2>
+<ul>
+<li>Read the mover's filing with <code>pdf_extract</code> or <code>web_read</code> on the filing URL.</li>
+<li>Flag insider activity: a run of Form 4 filings in <code>records_entity</code> is a good prompt to look closer.</li>
+<li>Alert only when a move is bigger than, say, 3%.</li>
+</ul>
+
+<h2>Honest limits</h2>
+<ul>
+<li>Stock quotes are delayed up to 15 minutes. This is a research helper, not a trading feed, and nothing here is investment advice.</li>
+<li>SEC data covers US public filers only.</li>
+<li>Search results are third-party pages. Have your agent cite and check them.</li>
+<li>60 calls per minute per key. Out of credits returns HTTP 402.</li>
+</ul>
+<p>The script is also on GitHub: <a href="https://github.com/agrandrey-sys/zaptoll/tree/main/docs">agrandrey-sys/zaptoll/docs</a>.</p>
+<p><a href="/guides">All guides</a> · <a href="/stock-research-agent">Stock research agent</a> · <a href="/#demo">Try it free on the homepage</a> · <a href="/docs">Docs</a></p>`,
+  });
+}
+
 const HTML_PATHS = {
+  '/guides': pageGuides,
+  '/guides/stock-watchlist-agent-mcp': pageGuideWatchlist,
   '/stock-research-agent': pageStockAgent,
   '/property-due-diligence-agent': pagePropertyAgent,
   '/docs': pageDocs,
@@ -601,6 +780,8 @@ function llmsTxt() {
 
 ## Guides
 
+- [All guides](${ORIGIN}/guides)
+- [Build a daily stock and crypto watchlist agent over MCP](${ORIGIN}/guides/stock-watchlist-agent-mcp): raw MCP JSON-RPC calls, a 50-line Python client, Claude Code and Cursor setup, real output
 - [Build a stock research agent](${ORIGIN}/stock-research-agent): quotes, SEC filings and news, with real sample output
 - [Build a property due-diligence agent](${ORIGIN}/property-due-diligence-agent): address, flood zone and neighborhood, with real sample output
 - [SEC filings API for AI agents](${ORIGIN}/sec-filings-api-for-ai-agents)
@@ -689,7 +870,7 @@ ${blocks}
 }
 
 function sitemapXml() {
-  const paths = ['/', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/openapi.json', '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json'];
+  const paths = ['/', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/guides', '/guides/stock-watchlist-agent-mcp', '/openapi.json', '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json'];
   const urls = paths.map((path) => `  <url><loc>${ORIGIN}${path}</loc><lastmod>2026-12-14</lastmod></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
