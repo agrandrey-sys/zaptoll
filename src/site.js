@@ -109,10 +109,10 @@ function pageDocs() {
 }`;
   return layout({
     title: 'ZapToll docs: MCP tools, REST, and client setup',
-    description: 'How to call ZapToll web_read, web_search, stock_quote, market_pulse, records_entity, and wallet_balance over MCP or REST. Connect Claude, Cursor, or any Streamable HTTP client.',
+    description: 'How to call ZapToll web_read, web_search, stock_quote, market_pulse, records_entity, page_screenshot, pdf_extract, property_lookup, and wallet_balance over MCP or REST. Connect Claude, Cursor, or any Streamable HTTP client.',
     path: '/docs',
     body: `<h1>Docs</h1>
-<p>ZapToll is a pay-per-call MCP server for public web pages, web search, delayed US stock quotes, crypto prices, and SEC filings. One credit is $0.001. A new key starts with a starter grant (5,000 credits, $5.00, unless this deployment overrides it). Failed upstream calls are refunded. A call you cannot afford returns HTTP 402 and does not change the balance.</p>
+<p>ZapToll is a pay-per-call MCP server for public web pages, web search, page screenshots, PDF text, US property address checks, delayed US stock quotes, crypto prices, and SEC filings. One credit is $0.001. A new key starts with a starter grant (5,000 credits, $5.00, unless this deployment overrides it). Failed upstream calls are refunded. A call you cannot afford returns HTTP 402 and does not change the balance.</p>
 <p>Create a key with <code>POST /v1/keys</code>. Send it as <code>Authorization: Bearer zt_live_…</code>. The homepage playground mints one in the browser so you can try a call without a form.</p>
 <p>The remote MCP endpoint is <code>POST ${ORIGIN}/mcp</code> (Streamable HTTP). <code>GET /mcp</code> returns 405 with <code>Allow: POST</code> because this server does not open an SSE stream on GET. <code>tools/list</code> does not require a key. <code>tools/call</code> does.</p>
 <h2>Tools</h2>
@@ -168,12 +168,15 @@ function pagePricing(starterCredits) {
     ['web_search', 'GET /v1/web/search', PRICES.webSearch.credits, 'Web search: title, URL, and snippet for up to 10 results.'],
     ['stock_quote', 'GET /v1/stocks/quote', PRICES.stockQuote.credits, 'Delayed US stock quotes for up to 5 tickers.'],
     ['records_entity', 'GET /v1/records/entity', PRICES.records.credits, 'SEC filer profile and recent filings.'],
+    ['page_screenshot', 'POST /v1/web/screenshot', PRICES.pageScreenshot.credits, 'Real-browser screenshot of a public page (JPEG or PNG).'],
+    ['pdf_extract', 'POST /v1/pdf/extract', PRICES.pdfExtract.credits, 'Public PDF (up to 10 MB) to Markdown text, by page.'],
+    ['property_lookup', 'GET /v1/property/lookup', PRICES.propertyLookup.credits, 'US address check: geocode, county and tract, FEMA flood zone, neighborhood home value, rent, and income.'],
     ['wallet_balance', 'GET /v1/wallet', 0, 'Credit balance. Free.'],
   ];
   const bodyRows = rows.map(([tool, path, credits, summary]) => `<tr><td><code>${esc(tool)}</code></td><td><code>${esc(path)}</code></td><td>${credits}</td><td>$${creditsToUsd(credits)}</td><td>${esc(summary)}</td></tr>`).join('');
   return layout({
     title: 'ZapToll pricing: pay per call, no monthly minimum',
-    description: 'ZapToll prices: 5 credits to read a page, 10 for a web search or an SEC filer, 3 for a stock quote or a crypto market pulse, and free balance checks. 1 credit = $0.001.',
+    description: 'ZapToll prices: 5 credits to read or screenshot a page, 10 for a web search or an SEC filer, 20 to extract a PDF, 50 for a US property address check, 3 for a stock quote or a crypto market pulse, and free balance checks. 1 credit = $0.001.',
     path: '/pricing',
     body: `<h1>Pricing</h1>
 <p>Prepaid credits. 1 credit = $0.001. No monthly minimum and no seats. You pay the posted price of a successful call. If the upstream fails, the credits are refunded. If the balance cannot cover the call, the API returns 402 and the balance stays the same.</p>
@@ -398,6 +401,9 @@ The MCP endpoint is POST ${ORIGIN}/mcp (Streamable HTTP). Send Authorization: Be
 - stock_quote: delayed US stock quotes for up to 5 tickers. ${PRICES.stockQuote.credits} credits.
 - market_pulse: crypto USD prices and an optional thin SEC snapshot. ${PRICES.market.credits} credits.
 - records_entity: SEC filer profile and recent filings. ${PRICES.records.credits} credits.
+- page_screenshot: real-browser screenshot of a public page. ${PRICES.pageScreenshot.credits} credits.
+- pdf_extract: public PDF to Markdown text, by page. ${PRICES.pdfExtract.credits} credits.
+- property_lookup: US address check with FEMA flood zone and census neighborhood figures. ${PRICES.propertyLookup.credits} credits.
 - wallet_balance: credit balance for this key. Free.
 
 ## Topics

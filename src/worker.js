@@ -6,6 +6,8 @@ import { errorType, HttpError } from './errors.js';
 import { cryptoPulse } from './market.js';
 import { parseSearchArgs, webSearch } from './search.js';
 import { parseTickers, stockQuotes } from './quotes.js';
+import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
+import { parsePropertyArgs, propertyLookup } from './property.js';
 import { assertEntityQuery } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
 import { createProviders } from './providers.js';
@@ -69,6 +71,8 @@ function configFromEnv(env) {
     finnhubKey: env.FINNHUB_API_KEY || '',
     stockProviders: env.STOCK_PROVIDERS || '',
     publicUrl: (env.ZAPTOLL_PUBLIC_URL || '').replace(/\/$/, ''),
+    censusApiKey: env.CENSUS_API_KEY || '',
+    acsYear: env.ACS_YEAR || '',
   };
 }
 
@@ -387,6 +391,42 @@ async function handleMcp(request, ctx) {
           const found = await ctx.providers.sec_edgar.lookup(query);
           return { provider: 'sec_edgar', query, ...found };
         });
+      } else if (name === 'page_screenshot') {
+        const opts = parseScreenshotArgs(args);
+        await validateEdgeUrl(opts.url, ctx.deps);
+        result = await metered(callCtx, {
+          credits: PRICES.pageScreenshot.credits,
+          endpoint: PRICES.pageScreenshot.path,
+          method: 'POST',
+          hash: await fingerprintHash(opts),
+        }, () => capturePageScreenshot(opts, ctx.env, ctx.deps));
+        const { image_base64: image, ...meta } = result.body;
+        if (image) {
+          return mcpResult(id, {
+            content: [
+              { type: 'image', data: image, mimeType: meta.mime_type || 'image/jpeg' },
+              { type: 'text', text: JSON.stringify(meta, null, 2) },
+            ],
+            isError: false,
+          }, stream);
+        }
+      } else if (name === 'pdf_extract') {
+        const opts = parsePdfArgs(args);
+        await validateEdgeUrl(opts.url, ctx.deps);
+        result = await metered(callCtx, {
+          credits: PRICES.pdfExtract.credits,
+          endpoint: PRICES.pdfExtract.path,
+          method: 'POST',
+          hash: await fingerprintHash(opts),
+        }, () => extractPdfText(opts, ctx.env, ctx.deps));
+      } else if (name === 'property_lookup') {
+        const query = parsePropertyArgs(args);
+        result = await metered(callCtx, {
+          credits: PRICES.propertyLookup.credits,
+          endpoint: PRICES.propertyLookup.path,
+          method: 'GET',
+          hash: await fingerprintHash(query),
+        }, () => propertyLookup(query, ctx.deps.fetchImpl, ctx.config));
       } else {
         return mcpResult(id, { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true }, stream);
       }
@@ -438,7 +478,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
     config,
     billing,
     providers,
-    deps: { fetchImpl, resolveImpl, userAgent: 'ZapTollBot/1.0' },
+    env,
+    deps: { fetchImpl, resolveImpl, userAgent: 'ZapTollBot/1.0', screenshotImpl: deps.screenshotImpl, toMarkdownImpl: deps.toMarkdownImpl },
   };
 
   try {
@@ -652,6 +693,47 @@ export async function handleRequest(request, env = {}, deps = {}) {
         method: 'GET',
         hash: await fingerprintHash(search),
       }, () => webSearch(search, fetchImpl, config));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/web/screenshot') {
+      const key = await requireKey(request, billing, config);
+      const opts = parseScreenshotArgs(body || {});
+      await validateEdgeUrl(opts.url, { resolveImpl });
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.pageScreenshot.credits,
+        endpoint: PRICES.pageScreenshot.path,
+        method: 'POST',
+        hash: await fingerprintHash(opts),
+      }, () => capturePageScreenshot(opts, env, ctx.deps));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/pdf/extract') {
+      const key = await requireKey(request, billing, config);
+      const opts = parsePdfArgs(body || {});
+      await validateEdgeUrl(opts.url, { resolveImpl });
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.pdfExtract.credits,
+        endpoint: PRICES.pdfExtract.path,
+        method: 'POST',
+        hash: await fingerprintHash(opts),
+      }, () => extractPdfText(opts, env, ctx.deps));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/property/lookup') {
+      const key = await requireKey(request, billing, config);
+      const query = parsePropertyArgs({ address: url.searchParams.get('address') || url.searchParams.get('q') });
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: PRICES.propertyLookup.credits,
+        endpoint: PRICES.propertyLookup.path,
+        method: 'GET',
+        hash: await fingerprintHash(query),
+      }, () => propertyLookup(query, fetchImpl, config));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/stocks/quote') {

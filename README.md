@@ -26,6 +26,9 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `stock_quote` | 3 credits ($0.003) | Delayed US stock quotes for up to 5 tickers: price, change, day high/low, volume, timestamp |
 | `market_pulse` | 3 credits ($0.003) | USD prices for BTC, ETH, SOL or any Coinbase pair, plus an optional SEC ticker snapshot |
 | `records_entity` | 10 credits ($0.01) | Look up an SEC filer by name, CIK or ticker: addresses, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
+| `page_screenshot` | 5 credits ($0.005) | Render a public page in a real browser and return a JPEG or PNG screenshot |
+| `pdf_extract` | 20 credits ($0.02) | Download a public PDF (up to 10 MB) and return its text as Markdown, by page, with metadata |
+| `property_lookup` | 50 credits ($0.05) | US address check: normalized address, coordinates, county and census tract, FEMA flood zone, census neighborhood home value / rent / income |
 | `wallet_balance` | free | Read the credit balance of your key |
 
 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
@@ -109,6 +112,9 @@ Pay-per-call tools for AI agents. Live at [zaptoll.com](https://zaptoll.com) and
 | `GET /v1/stocks/quote` | 3 credits · $0.003 | Delayed US quotes for up to 5 tickers |
 | `GET /v1/market/pulse` | 3 credits · $0.003 | BTC/ETH/SOL (or any Coinbase USD pair) and an optional SEC ticker snapshot |
 | `GET /v1/records/entity` | 10 credits · $0.01 | SEC filer: address, SIC, recent 10-K / 10-Q / 8-K / Form 4 |
+| `POST /v1/web/screenshot` | 5 credits · $0.005 | Real-browser screenshot (`url`, optional `width`, `height`, `full_page`, `format`) as `image_base64` |
+| `POST /v1/pdf/extract` | 20 credits · $0.02 | Public PDF (≤10 MB) → Markdown by page, page count, metadata |
+| `GET /v1/property/lookup` | 50 credits · $0.05 | `?address=` → normalized address, lat/lon, county, tract, FEMA flood zone, ACS neighborhood figures |
 
 Upstream data: the page itself, Coinbase Exchange, CoinGecko as a fallback, SEC EDGAR, Yahoo Finance chart data for stock quotes (keyless; Finnhub is the optional fallback), and a pluggable search provider (see below). Quotes are delayed up to 15 minutes and are not investment advice.
 
@@ -124,6 +130,14 @@ Both tools pick a provider from the environment (Worker secrets on Cloudflare), 
 | `SEARCH_PROVIDERS` | `web_search` | Optional order, for example `tavily,serper,brave` |
 | `FINNHUB_API_KEY` | `stock_quote` | Optional fallback when Yahoo Finance is unavailable (free key, no volume) |
 | `STOCK_PROVIDERS` | `stock_quote` | Optional order, for example `yahoo,finnhub` |
+
+### Premium tools
+
+- `page_screenshot` uses Cloudflare Browser Rendering through the Worker binding `BROWSER` (bundled `@cloudflare/puppeteer` in `src/vendor/`). Idle browser sessions are reused. If the browser is busy the call is refunded with `browser_busy`.
+- `pdf_extract` uses the Workers AI binding `AI` (`toMarkdown`, free for PDFs). Files over 10 MB, non-PDFs, and unreadable files are refunded.
+- `property_lookup` uses public-domain US data: the Census Geocoder, Census ACS 5-year estimates (`CENSUS_API_KEY`, free key; optional `ACS_YEAR`, default 2024), and the FEMA National Flood Hazard Layer. It does not include parcel facts (owner, beds, baths, sale history, valuation). This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.
+
+These three run on the Cloudflare Worker. The local Node server lists their prices but does not serve them.
 
 With no search key set, `web_search` falls back to the keyless Wikipedia index and says so in the response. Quotes are cached for 30 seconds and searches for 60 seconds. A call that finds nothing or whose provider fails is refunded.
 
@@ -184,7 +198,7 @@ From a checkout, drop this into Cursor or Claude Desktop (`mcp.json`). Paths can
 }
 ```
 
-Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
+Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`, `page_screenshot`, `pdf_extract`, `property_lookup`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
 
 ## Environment
 

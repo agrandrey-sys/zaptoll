@@ -19,6 +19,9 @@
     "binding": "ASSETS",
     "run_worker_first": true
   },
+  // Premium tools: page_screenshot (Browser Rendering) and pdf_extract (Workers AI toMarkdown).
+  "browser": { "binding": "BROWSER" },
+  "ai": { "binding": "AI" },
   "d1_databases": [
     {
       "binding": "DB",

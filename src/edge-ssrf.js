@@ -151,7 +151,9 @@ export async function resolveViaDoh(hostname, fetchImpl = globalThis.fetch) {
     );
     if (!response.ok) throw new Error(`DNS ${type} failed`);
     const body = await response.json();
-    return (body.Answer || []).map((row) => row.data).filter(Boolean);
+    // Keep only address records. CNAME rows (type 5) carry a hostname, which isBlockedIp treats as blocked.
+    const wanted = type === 'A' ? 1 : 28;
+    return (body.Answer || []).filter((row) => row.type == null || row.type === wanted).map((row) => row.data).filter(Boolean);
   }
   const [v4, v6] = await Promise.all([query('A'), query('AAAA')]);
   return [...v4, ...v6];

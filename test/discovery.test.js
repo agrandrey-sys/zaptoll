@@ -35,7 +35,7 @@ async function workerCall(pathname, { method = 'GET' } = {}) {
 }
 
 test('MCP tool definitions carry titles, annotations, and full schemas', () => {
-  assert.deepEqual(MCP_TOOLS.map((tool) => tool.name).sort(), ['market_pulse', 'records_entity', 'stock_quote', 'wallet_balance', 'web_read', 'web_search']);
+  assert.deepEqual(MCP_TOOLS.map((tool) => tool.name).sort(), ['market_pulse', 'page_screenshot', 'pdf_extract', 'property_lookup', 'records_entity', 'stock_quote', 'wallet_balance', 'web_read', 'web_search']);
   for (const tool of MCP_TOOLS) {
     assert.notEqual(tool.title, tool.name);
     assert.ok(tool.title.length > tool.name.length);
@@ -114,7 +114,7 @@ test('worker serves docs, policies, discovery files, and icons', async () => {
   const docs = await workerCall('/docs');
   assert.equal(docs.status, 200);
   assert.match(docs.headers.get('content-type'), /text\/html/);
-  for (const name of ['web_read', 'web_search', 'stock_quote', 'market_pulse', 'records_entity', 'wallet_balance']) {
+  for (const name of ['web_read', 'web_search', 'stock_quote', 'market_pulse', 'records_entity', 'page_screenshot', 'pdf_extract', 'property_lookup', 'wallet_balance']) {
     assert.match(docs.text, new RegExp(name));
   }
   assert.match(docs.text, /Claude/);

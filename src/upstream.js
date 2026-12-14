@@ -12,6 +12,9 @@ export const UPSTREAM_HOSTS = new Set([
   'google.serper.dev',
   'api.search.brave.com',
   'en.wikipedia.org',
+  'geocoding.geo.census.gov',
+  'api.census.gov',
+  'hazards.fema.gov',
 ]);
 
 export async function fetchJson(url, fetchImpl, { headers = {}, timeoutMs = 12000, method = 'GET', body } = {}) {

@@ -47,7 +47,11 @@ npx wrangler secret put SERPER_API_KEY
 npx wrangler secret put BRAVE_API_KEY
 npx wrangler secret put FINNHUB_API_KEY
 npx wrangler secret put USDC_SOLANA_DEPOSIT_ADDRESS
+# property_lookup neighborhood figures (free key: https://api.census.gov/data/key_signup.html)
+npx wrangler secret put CENSUS_API_KEY
 ```
+
+`wrangler.jsonc` also declares the `BROWSER` (Cloudflare Browser Rendering) and `AI` (Workers AI) bindings used by `page_screenshot` and `pdf_extract`. Without them those tools return 503 `not_configured` and refund the call. On the Workers Free plan Browser Rendering allows 10 browser minutes a day, 3 concurrent browsers, and one new browser every 20 seconds; idle sessions are reused, and a busy browser returns `browser_busy` (refunded). `property_lookup` works without `CENSUS_API_KEY` but then omits the neighborhood figures.
 
 `USDC_SOLANA_DEPOSIT_ADDRESS` is the Solana wallet that receives USDC. With it set, the cron in `wrangler.jsonc` (`* * * * *`) polls Solana every minute and credits a key when the SPL Memo contains that key’s id. Each run reads the 20 newest confirmed or finalized signatures on that wallet and on its USDC token account. No third-party watcher is required. Optional: `npx wrangler secret put SOLANA_RPC_URL` if you do not want the public mainnet endpoint `https://api.mainnet-beta.solana.com`.
 

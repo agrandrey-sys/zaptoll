@@ -1,4 +1,4 @@
-import { CREDIT_VALUE_USD, pricingDocument } from './prices.js';
+import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument } from './prices.js';
 import { VERSION } from './version.js';
 
 export function buildOpenAPI(starterCredits) {
@@ -106,6 +106,35 @@ export function buildOpenAPI(starterCredits) {
             { name: 'tickers', in: 'query', required: true, schema: { type: 'string', maxLength: 60, examples: ['AAPL,MSFT'] }, description: 'Comma-separated US tickers, at most 5.' },
           ],
           responses: { '200': { description: 'Quotes, credits charged, and remaining balance' }, '400': { description: 'Invalid ticker list' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No quote found (not charged)' }, '503': { description: 'Provider rate limited (not charged)' } },
+        },
+      },
+      '/v1/web/screenshot': {
+        post: {
+          summary: 'Screenshot a public page',
+          description: `${PRICES.pageScreenshot.credits} credits (${creditsToUsd(PRICES.pageScreenshot.credits)}). Renders the page in a real browser. Returns image_base64 (JPEG by default).`,
+          security: [{ bearer: [] }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' }, width: { type: 'integer', minimum: 320, maximum: 1920, default: 1280 }, height: { type: 'integer', minimum: 240, maximum: 1600, default: 800 }, full_page: { type: 'boolean', default: false }, format: { type: 'string', enum: ['jpeg', 'png'], default: 'jpeg' } } } } } },
+          responses: { '200': { description: 'Screenshot, credits charged, and remaining balance' }, '400': { description: 'Invalid or blocked URL (not charged)' }, '402': { description: 'Insufficient credits' }, '502': { description: 'Page failed to load (refunded)' }, '503': { description: 'Browser busy or not configured (refunded)' } },
+        },
+      },
+      '/v1/pdf/extract': {
+        post: {
+          summary: 'Extract text from a public PDF',
+          description: `${PRICES.pdfExtract.credits} credits (${creditsToUsd(PRICES.pdfExtract.credits)}). PDFs up to 10 MB. Returns Markdown split by page, page count, and metadata.`,
+          security: [{ bearer: [] }],
+          requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', required: ['url'], properties: { url: { type: 'string', format: 'uri' }, max_chars: { type: 'integer', minimum: 1000, maximum: 200000, default: 50000 } } } } } },
+          responses: { '200': { description: 'Text, credits charged, and remaining balance' }, '402': { description: 'Insufficient credits' }, '413': { description: 'Larger than 10 MB (refunded)' }, '415': { description: 'Not a PDF (refunded)' }, '422': { description: 'Unreadable PDF (refunded)' } },
+        },
+      },
+      '/v1/property/lookup': {
+        get: {
+          summary: 'US property address check',
+          description: `${PRICES.propertyLookup.credits} credits (${creditsToUsd(PRICES.propertyLookup.credits)}). Census Geocoder, Census ACS tract figures, and FEMA flood zone. No parcel facts. Uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.`,
+          security: [{ bearer: [] }],
+          parameters: [
+            { name: 'address', in: 'query', required: true, schema: { type: 'string', minLength: 8, maxLength: 200, examples: ['1600 Pennsylvania Ave NW, Washington, DC 20500'] }, description: 'Full US street address.' },
+          ],
+          responses: { '200': { description: 'Address facts, credits charged, and remaining balance' }, '400': { description: 'Invalid address' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No match (not charged)' } },
         },
       },
       '/v1/records/entity': {

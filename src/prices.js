@@ -39,6 +39,27 @@ export const PRICES = {
     credits: 3,
     summary: 'Delayed US stock quotes: price, change, day range, volume, and timestamp for up to 5 tickers.',
   },
+  pageScreenshot: {
+    id: 'web.screenshot',
+    method: 'POST',
+    path: '/v1/web/screenshot',
+    credits: 5,
+    summary: 'Render a public page in a real browser and return a JPEG or PNG screenshot (base64).',
+  },
+  pdfExtract: {
+    id: 'pdf.extract',
+    method: 'POST',
+    path: '/v1/pdf/extract',
+    credits: 20,
+    summary: 'Download a public PDF (up to 10 MB) and return its text as Markdown, with page count and metadata.',
+  },
+  propertyLookup: {
+    id: 'property.lookup',
+    method: 'GET',
+    path: '/v1/property/lookup',
+    credits: 50,
+    summary: 'US address check: normalized address, coordinates, county and census tract, FEMA flood zone, and neighborhood home value, rent, and income.',
+  },
 };
 
 export const MAX_GRANT_CREDITS = 10_000_000;

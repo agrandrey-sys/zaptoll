@@ -87,6 +87,27 @@ async function callTool(name, args = {}) {
     if (![...params.keys()].length) return toolError('Provide q, cik, or ticker.');
     return { content: [{ type: 'text', text: JSON.stringify(await callApi(`/v1/records/entity?${params}`), null, 2) }], isError: false };
   }
+  if (name === 'page_screenshot') {
+    if (!args.url || typeof args.url !== 'string') return toolError('url is required.');
+    const body = { url: args.url };
+    for (const k of ['width', 'height', 'full_page', 'format']) if (args[k] != null) body[k] = args[k];
+    const { image_base64: image, ...meta } = await callApi('/v1/web/screenshot', { method: 'POST', body });
+    const content = [];
+    if (image) content.push({ type: 'image', data: image, mimeType: meta.mime_type || 'image/jpeg' });
+    content.push({ type: 'text', text: JSON.stringify(meta, null, 2) });
+    return { content, isError: false };
+  }
+  if (name === 'pdf_extract') {
+    if (!args.url || typeof args.url !== 'string') return toolError('url is required.');
+    const body = { url: args.url };
+    if (args.max_chars != null) body.max_chars = args.max_chars;
+    return { content: [{ type: 'text', text: JSON.stringify(await callApi('/v1/pdf/extract', { method: 'POST', body }), null, 2) }], isError: false };
+  }
+  if (name === 'property_lookup') {
+    if (!args.address || typeof args.address !== 'string') return toolError('address is required, for example 1600 Pennsylvania Ave NW, Washington, DC 20500.');
+    const params = new URLSearchParams({ address: args.address });
+    return { content: [{ type: 'text', text: JSON.stringify(await callApi('/v1/property/lookup?' + params), null, 2) }], isError: false };
+  }
   return toolError(`Unknown tool: ${name}`);
 }
 
@@ -107,7 +128,7 @@ async function handleMessage(message) {
     reply({
       protocolVersion: PROTOCOL_VERSIONS.has(requested) ? requested : '2024-11-05',
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'zaptoll', version: '1.1.0' },
+      serverInfo: { name: 'zaptoll', version: '1.2.0' },
     });
     return;
   }
