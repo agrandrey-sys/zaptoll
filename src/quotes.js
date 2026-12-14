@@ -60,12 +60,27 @@ function build(symbol, f) {
   };
 }
 
+const YAHOO_HOSTS = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+
+async function yahooChart(symbol, fetchImpl) {
+  let lastError = null;
+  for (const host of YAHOO_HOSTS) {
+    try {
+      return await fetchJson(
+        `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1d`,
+        fetchImpl,
+        { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZapTollBot/1.0; +https://zaptoll.com)', accept: 'application/json' } },
+      );
+    } catch (err) {
+      lastError = lastError || err;
+      if (err instanceof HttpError && err.status === 404) throw err;
+    }
+  }
+  throw lastError;
+}
+
 async function yahooQuote(symbol, fetchImpl) {
-  const payload = await fetchJson(
-    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=1d&range=1d`,
-    fetchImpl,
-    { headers: { 'user-agent': 'Mozilla/5.0 (compatible; ZapTollBot/1.0; +https://zaptoll.com)', accept: 'application/json' } },
-  );
+  const payload = await yahooChart(symbol, fetchImpl);
   const meta = payload?.chart?.result?.[0]?.meta;
   if (!meta) return null;
   return build(symbol, {
