@@ -9,6 +9,12 @@
 
 [![ZapToll MCP connector](https://glama.ai/mcp/connectors/com.zaptoll/mcp/badges/score.svg)](https://glama.ai/mcp/connectors/com.zaptoll/mcp)
 
+<a href="https://glama.ai/mcp/servers/agrandrey-sys/zaptoll">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/agrandrey-sys/zaptoll/badges/card.svg" alt="agrandrey-sys/zaptoll MCP server" />
+</a>
+
+Glama server listing: <https://glama.ai/mcp/servers/agrandrey-sys/zaptoll>
+
 On Glama you can browse the tools, check the quality score, and try the server in the browser with the MCP Inspector.
 
 ## Tools
