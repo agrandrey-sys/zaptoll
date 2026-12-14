@@ -8,7 +8,7 @@ import { parseSearchArgs, webSearch } from './search.js';
 import { parseTickers, stockQuotes } from './quotes.js';
 import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
 import { parsePropertyArgs, propertyLookup } from './property.js';
-import { assertEntityQuery } from './edgar.js';
+import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
@@ -472,7 +472,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
   const fetchImpl = deps.fetchImpl || globalThis.fetch.bind(globalThis);
   const resolveImpl = deps.resolveImpl || ((host) => resolveViaDoh(host, fetchImpl));
   const billing = createEdgeBilling(env.DB);
-  const providers = createProviders({ fetchImpl, userAgent: config.secUserAgent });
+  const providers = createProviders({ fetchImpl, userAgent: config.secUserAgent, db: env.DB, sharedCache: deps.sharedSecCache ?? !deps.fetchImpl });
   const ctx = {
     requestId,
     config,
@@ -881,6 +881,15 @@ export default {
   async scheduled(event, env, ctx) {
     const work = handleScheduled(event, env, { fetchImpl: ctx?.fetchImpl });
     if (ctx?.waitUntil) ctx.waitUntil(work);
+    // Separate from the USDC watcher: keeps SEC's company list cached in D1. Never throws.
+    const sec = refreshSecTickersIfStale({
+      db: env.DB,
+      fetchImpl: globalThis.fetch.bind(globalThis),
+      userAgent: env.SEC_USER_AGENT || 'ZapToll admin@zaptoll.com',
+    }).then((result) => {
+      if (result.refreshed !== undefined) console.log(JSON.stringify({ event: 'sec_tickers_refresh', ...result }));
+    }).catch(() => {});
+    if (ctx?.waitUntil) ctx.waitUntil(sec);
     await work;
   },
 };

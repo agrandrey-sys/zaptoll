@@ -4,6 +4,56 @@ import { fetchJson } from './upstream.js';
 const FILING_FORMS = new Set(['10-K', '10-Q', '8-K', '4', '10-K/A', '10-Q/A', '8-K/A', '4/A']);
 const TICKER_URL = 'https://www.sec.gov/files/company_tickers.json';
 const TICKER_TTL_MS = 6 * 60 * 60 * 1000;
+// Persistent copy in D1 (cache_entries) so a records call does not re-download SEC's ~800 KB company list.
+const TICKER_DB_KEY = 'sec:company_tickers';
+const TICKER_DB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const TICKER_REFRESH_MS = 24 * 60 * 60 * 1000;
+const ENTITY_TTL_MS = 6 * 60 * 60 * 1000;
+const ENTITY_MEMO_MAX = 300;
+
+// Shared across requests in one Worker isolate (providers are created per request).
+const sharedMemo = { tickers: { at: 0, rows: [] }, entities: new Map() };
+
+export function resetEdgarCache() {
+  sharedMemo.tickers = { at: 0, rows: [] };
+  sharedMemo.entities.clear();
+}
+
+async function cacheRead(db, key) {
+  if (!db?.prepare) return null;
+  try {
+    return await db.prepare('SELECT value, updated_at FROM cache_entries WHERE key = ?').bind(key).first();
+  } catch {
+    return null; // Table missing or D1 unavailable: behave as a cache miss.
+  }
+}
+
+async function cacheWrite(db, key, value) {
+  if (!db?.prepare) return;
+  try {
+    await db.prepare('INSERT INTO cache_entries (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+      .bind(key, value, Date.now()).run();
+  } catch (err) {
+    console.log(JSON.stringify({ event: 'sec_cache_write_failed', key, message: err instanceof Error ? err.message : 'write failed' }));
+  }
+}
+
+function rowsFromPayload(payload) {
+  return Object.values(payload || {}).map((row) => ({
+    cik: String(row.cik_str).replace(/\D/g, '').padStart(10, '0'),
+    ticker: String(row.ticker || '').toUpperCase(),
+    name: String(row.title || ''),
+  })).filter((row) => row.cik !== '0000000000');
+}
+
+function packRows(rows) {
+  return JSON.stringify(rows.map((row) => [row.cik, row.ticker, row.name]));
+}
+
+function unpackRows(text) {
+  const list = JSON.parse(text);
+  return Array.isArray(list) ? list.map(([cik, ticker, name]) => ({ cik, ticker, name })) : [];
+}
 
 const secHits = [];
 
@@ -91,32 +141,117 @@ function scoreRow(row, needle) {
 }
 
 export class EdgarProvider {
-  constructor({ fetchImpl, userAgent }) {
+  constructor({ fetchImpl, userAgent, db = null, sharedCache = false }) {
     this.id = 'sec_edgar';
     this.fetchImpl = fetchImpl;
     this.userAgent = userAgent;
-    this.cache = { at: 0, rows: [] };
+    this.db = db;
+    this.memo = sharedCache ? sharedMemo : { tickers: { at: 0, rows: [] }, entities: new Map() };
+  }
+
+  async secFetch(url) {
+    await secGate();
+    try {
+      return await fetchJson(url, this.fetchImpl, { headers: secHeaders(this.userAgent) });
+    } catch (err) {
+      if (!(err instanceof HttpError) || err.code !== 'upstream_rate_limited') throw err;
+      // SEC throttles bursts. Back off once, then retry.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      await secGate();
+      return fetchJson(url, this.fetchImpl, { headers: secHeaders(this.userAgent) });
+    }
+  }
+
+  /** Download SEC's company list and save it to D1. Used by the cron and on a cold cache. */
+  async refreshTickers() {
+    const rows = rowsFromPayload(await this.secFetch(TICKER_URL));
+    if (rows.length < 1000 && rows.length < (this.memo.tickers.rows.length || 0)) {
+      throw new HttpError(502, 'upstream_error', 'SEC company list looked incomplete.', { refund: true });
+    }
+    this.memo.tickers = { at: Date.now(), rows };
+    await cacheWrite(this.db, TICKER_DB_KEY, packRows(rows));
+    return rows.length;
+  }
+
+  async tickerCacheAge() {
+    if (!this.db?.prepare) return null;
+    try {
+      const row = await this.db.prepare('SELECT updated_at FROM cache_entries WHERE key = ?').bind(TICKER_DB_KEY).first();
+      return row ? Date.now() - Number(row.updated_at) : null;
+    } catch {
+      return null;
+    }
   }
 
   async loadTickers() {
-    if (this.cache.rows.length && Date.now() - this.cache.at < TICKER_TTL_MS) return this.cache.rows;
-    await secGate();
-    const payload = await fetchJson(TICKER_URL, this.fetchImpl, { headers: secHeaders(this.userAgent) });
-    const rows = Object.values(payload || {}).map((row) => ({
-      cik: String(row.cik_str).replace(/\D/g, '').padStart(10, '0'),
-      ticker: String(row.ticker || '').toUpperCase(),
-      name: String(row.title || ''),
-    })).filter((row) => row.cik !== '0000000000');
-    this.cache = { at: Date.now(), rows };
-    return rows;
+    const memo = this.memo.tickers;
+    if (memo.rows.length && Date.now() - memo.at < TICKER_TTL_MS) return memo.rows;
+    const hit = await cacheRead(this.db, TICKER_DB_KEY);
+    if (hit && Date.now() - Number(hit.updated_at) < TICKER_DB_MAX_AGE_MS) {
+      try {
+        const rows = unpackRows(hit.value);
+        if (rows.length) {
+          this.memo.tickers = { at: Date.now(), rows };
+          return rows;
+        }
+      } catch {
+        // Corrupt cache row: fall through to SEC.
+      }
+    }
+    try {
+      await this.refreshTickers();
+      return this.memo.tickers.rows;
+    } catch (err) {
+      if (memo.rows.length) return memo.rows; // Serve the stale in-memory list.
+      if (hit) {
+        try {
+          const rows = unpackRows(hit.value);
+          if (rows.length) return rows; // Serve the stale D1 list.
+        } catch { /* ignore */ }
+      }
+      throw err;
+    }
   }
 
   async loadSubmission(cik) {
     const padded = String(cik).replace(/\D/g, '').padStart(10, '0');
-    await secGate();
-    return fetchJson(`https://data.sec.gov/submissions/CIK${padded}.json`, this.fetchImpl, {
-      headers: secHeaders(this.userAgent),
-    });
+    return this.secFetch(`https://data.sec.gov/submissions/CIK${padded}.json`);
+  }
+
+  /** Shaped entity for one CIK, cached in memory and D1 for 6 hours; a stale copy is served if SEC fails. */
+  async loadEntity(cik) {
+    const padded = String(cik).replace(/\D/g, '').padStart(10, '0');
+    const key = `sec:entity:${padded}`;
+    const mem = this.memo.entities.get(padded);
+    if (mem && Date.now() - mem.at < ENTITY_TTL_MS) return mem.entity;
+    const hit = mem ? null : await cacheRead(this.db, key);
+    let stale = mem?.entity || null;
+    if (hit) {
+      try {
+        const entity = JSON.parse(hit.value);
+        if (Date.now() - Number(hit.updated_at) < ENTITY_TTL_MS) {
+          this.rememberEntity(padded, entity, Number(hit.updated_at));
+          return entity;
+        }
+        stale = entity;
+      } catch { /* ignore */ }
+    }
+    try {
+      const entity = shapeEntity(await this.loadSubmission(padded));
+      this.rememberEntity(padded, entity, Date.now());
+      await cacheWrite(this.db, key, JSON.stringify(entity));
+      return entity;
+    } catch (err) {
+      if (stale) return stale;
+      throw err;
+    }
+  }
+
+  rememberEntity(cik, entity, at) {
+    const map = this.memo.entities;
+    map.delete(cik);
+    map.set(cik, { entity, at });
+    while (map.size > ENTITY_MEMO_MAX) map.delete(map.keys().next().value);
   }
 
   async findCandidates({ q = '', cik = '', ticker = '' }) {
@@ -163,14 +298,7 @@ export class EdgarProvider {
     if (!candidates.length) {
       return { matches: [], warnings: ['No matching SEC filer.'] };
     }
-    let submission;
-    try {
-      submission = await this.loadSubmission(candidates[0].cik);
-    } catch (err) {
-      if (cik && candidates.length === 1 && !candidates[0].name) throw err;
-      throw err;
-    }
-    const full = shapeEntity(submission);
+    const full = structuredClone(await this.loadEntity(candidates[0].cik));
     if (!full.name && candidates[0].name) full.name = candidates[0].name;
     if (candidates[0].ticker && !full.identifiers.some((item) => item.type === 'ticker' && item.value === candidates[0].ticker)) {
       full.identifiers.push({ type: 'ticker', value: candidates[0].ticker });
@@ -184,8 +312,7 @@ export class EdgarProvider {
   async snapshot(ticker) {
     const candidates = await this.findCandidates({ ticker });
     if (!candidates.length) return null;
-    const submission = await this.loadSubmission(candidates[0].cik);
-    const entity = shapeEntity(submission);
+    const entity = await this.loadEntity(candidates[0].cik);
     return {
       ticker: candidates[0].ticker || ticker.toUpperCase(),
       cik: entity.entity_id,
@@ -209,5 +336,26 @@ export function assertEntityQuery({ q = '', cik = '', ticker = '' }) {
   }
   if (ticker && !/^[A-Za-z][A-Za-z0-9.\-]{0,7}$/.test(ticker)) {
     throw new HttpError(400, 'invalid_query', 'ticker must look like a stock symbol.');
+  }
+}
+
+let lastRefreshCheck = 0;
+
+/**
+ * Cron helper: keep SEC's company list in D1 at most a day old.
+ * Checks at most every 10 minutes per isolate and never throws.
+ */
+export async function refreshSecTickersIfStale({ db, fetchImpl, userAgent, now = Date.now(), force = false }) {
+  if (!db?.prepare) return { skipped: true, reason: 'no_db' };
+  if (!force && now - lastRefreshCheck < 10 * 60 * 1000) return { skipped: true, reason: 'checked_recently' };
+  lastRefreshCheck = now;
+  const provider = new EdgarProvider({ fetchImpl, userAgent, db });
+  try {
+    const age = await provider.tickerCacheAge();
+    if (!force && age != null && age < TICKER_REFRESH_MS) return { skipped: true, reason: 'fresh', age_ms: age };
+    const count = await provider.refreshTickers();
+    return { refreshed: true, count };
+  } catch (err) {
+    return { refreshed: false, error: err instanceof Error ? err.message : 'refresh failed' };
   }
 }

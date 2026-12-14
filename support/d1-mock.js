@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
-const migrationPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations', '0001_init.sql');
+const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'migrations');
+const migrationFiles = readdirSync(migrationsDir).filter((name) => name.endsWith('.sql')).sort();
 
 function executeStatement(stmt, sql, args) {
   if (/^\s*(select|with)\b/i.test(sql) || /\breturning\b/i.test(sql)) {
@@ -21,7 +22,7 @@ function executeStatement(stmt, sql, args) {
 export function createMemoryD1() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
-  sqlite.exec(readFileSync(migrationPath, 'utf8'));
+  for (const name of migrationFiles) sqlite.exec(readFileSync(path.join(migrationsDir, name), 'utf8'));
 
   function prepare(sql) {
     const stmt = sqlite.prepare(sql);

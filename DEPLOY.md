@@ -53,6 +53,8 @@ npx wrangler secret put CENSUS_API_KEY
 
 `wrangler.jsonc` also declares the `BROWSER` (Cloudflare Browser Rendering) and `AI` (Workers AI) bindings used by `page_screenshot` and `pdf_extract`. Without them those tools return 503 `not_configured` and refund the call. On the Workers Free plan Browser Rendering allows 10 browser minutes a day, 3 concurrent browsers, and one new browser every 20 seconds; idle sessions are reused, and a busy browser returns `browser_busy` (refunded). `property_lookup` works without `CENSUS_API_KEY` but then omits the neighborhood figures.
 
+`migrations/0002_cache.sql` adds `cache_entries`, where `records_entity` keeps SEC's company list (refreshed at most daily by the minutely cron, separate from the USDC watcher) and 6-hour copies of filer profiles. If SEC throttles a request, the call retries once and then serves the last cached copy; with nothing cached it fails and is refunded. The table is safe to empty. Set `SEC_USER_AGENT` to a company name and contact email, as SEC requires.
+
 `USDC_SOLANA_DEPOSIT_ADDRESS` is the Solana wallet that receives USDC. With it set, the cron in `wrangler.jsonc` (`* * * * *`) polls Solana every minute and credits a key when the SPL Memo contains that key’s id. Each run reads the 20 newest confirmed or finalized signatures on that wallet and on its USDC token account. No third-party watcher is required. Optional: `npx wrangler secret put SOLANA_RPC_URL` if you do not want the public mainnet endpoint `https://api.mainnet-beta.solana.com`.
 
 `compatibility_flags` includes `fetch_redirect_error` next to `nodejs_compat`. Production needs that flag so `fetch(..., { redirect: 'error' })` does not surface as a 502.

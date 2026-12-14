@@ -39,9 +39,9 @@ export class ParcelRecordsProvider {
   }
 }
 
-export function createProviders({ fetchImpl, userAgent, parcelBaseUrl, parcelApiKey }) {
+export function createProviders({ fetchImpl, userAgent, parcelBaseUrl, parcelApiKey, db = null, sharedCache = false }) {
   return {
-    sec_edgar: new EdgarProvider({ fetchImpl, userAgent }),
+    sec_edgar: new EdgarProvider({ fetchImpl, userAgent, db, sharedCache }),
     county_parcel: new ParcelRecordsProvider({ baseUrl: parcelBaseUrl, apiKey: parcelApiKey }),
   };
 }
