@@ -73,20 +73,23 @@ async function connectIdle(puppeteer, binding) {
 }
 
 async function openBrowser(puppeteer, binding) {
-  // Reuse an idle Browser Rendering session first: the free plan allows one new browser every 20 seconds.
+  // Pick up a leftover idle session if one exists, otherwise launch a fresh browser.
+  // Every browser is closed right after its screenshot, so browser time is only billed while a page renders.
   const idle = await connectIdle(puppeteer, binding);
   if (idle) return idle;
-  try {
-    return await puppeteer.launch(binding, { keep_alive: 60_000 });
-  } catch (err) {
-    // Launch limit hit: a session released by the previous call usually frees up within a few seconds.
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await puppeteer.launch(binding);
+    } catch (err) {
+      lastError = err;
+      // Launch limit hit: wait briefly, reuse a session if one appeared, then try again.
+      await new Promise((resolve) => setTimeout(resolve, 2000));
       const again = await connectIdle(puppeteer, binding);
       if (again) return again;
     }
-    throw err;
   }
+  throw lastError;
 }
 
 async function browserScreenshot(target, opts, env, deps) {
@@ -132,7 +135,8 @@ async function browserScreenshot(target, opts, env, deps) {
     return { image_base64: String(data), final_url: finalUrl || target, title: String(title || '').slice(0, 300), height };
   } finally {
     if (page) await page.close().catch(() => {});
-    try { browser.disconnect(); } catch { /* ignore */ }
+    // Close the browser now instead of leaving it alive: saves the daily browser allowance.
+    try { await browser.close(); } catch { try { browser.disconnect(); } catch { /* ignore */ } }
   }
 }
 
