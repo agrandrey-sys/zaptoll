@@ -5,6 +5,7 @@ import { handleRequest } from '../src/worker.js';
 import { createMemoryD1 } from '../support/d1-mock.js';
 import { cacheClear } from '../src/cache.js';
 import { renderSite } from '../src/site.js';
+import { resetX402Caches } from '../src/x402.js';
 import { computeVerdict, parseTokenVerdictArgs, checkVerdictOutcomes, VERDICT_DISCLAIMER } from '../src/token-verdict.js';
 
 const RPC = 'https://mainnet.helius-rpc.com/?api-key=test';
@@ -212,7 +213,7 @@ const unb64 = (s) => JSON.parse(Buffer.from(s, 'base64').toString('utf8'));
 test('x402: 402 with requirements, free input errors, rejected and unsettled payments return no data', async () => {
   cacheClear();
   const db = createMemoryD1();
-  const e = env(db);
+  const e = env(db, { X402_SOLANA: 'on' });
   const url = 'https://zaptoll.com/x402/token-verdict?address=' + CLEAN;
   const res = await handleRequest(new Request(url), e, { fetchImpl: makeFetch({}) });
   assert.equal(res.status, 402);
@@ -251,7 +252,7 @@ test('x402: 402 with requirements, free input errors, rejected and unsettled pay
 test('x402: a settled payment returns the verdict, a receipt header, and logs only a payer hash', async () => {
   cacheClear();
   const db = createMemoryD1();
-  const e = env(db);
+  const e = env(db, { X402_SOLANA: 'on' });
   const st = { verify: { isValid: true, payer: 'PayerWallet' }, settle: { success: true, transaction: 'SigABC', network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', payer: 'PayerWallet' } };
   const res = await handleRequest(new Request('https://zaptoll.com/x402/token-verdict?address=' + CLEAN, { headers: { 'x-payment': b64({ x402Version: 1, scheme: 'exact', network: 'solana', payload: { transaction: 'x' } }) } }), e, { fetchImpl: makeFetch(st) });
   assert.equal(res.status, 200);
@@ -338,4 +339,54 @@ test('token_verdict terms are published and linked from capabilities and docs', 
   assert.match(renderSite('/terms').body, /id="token-verdict"/);
   assert.doesNotMatch(renderSite('/terms').body, /attorney/i);
   for (const p of ['/capabilities', '/docs']) assert.match(renderSite(p).body, /\/terms#token-verdict/);
+});
+
+const BASE_PAYTO = '0x' + 'ab'.repeat(20);
+
+test('x402: Solana is hidden until its USDC account exists; nothing ready means 503', async () => {
+  cacheClear();
+  resetX402Caches();
+  const db = createMemoryD1();
+  const res = await handleRequest(new Request('https://zaptoll.com/x402/token-verdict?address=' + CLEAN), env(db), { fetchImpl: makeFetch({}) });
+  assert.equal(res.status, 503);
+  assert.equal((await res.json()).error.code, 'x402_unavailable');
+});
+
+test('x402: Base USDC is offered with X402_PAY_TO_BASE and settles through the facilitator', async () => {
+  cacheClear();
+  resetX402Caches();
+  const db = createMemoryD1();
+  const e = env(db, { X402_PAY_TO_BASE: BASE_PAYTO });
+  const url = 'https://zaptoll.com/x402/token-verdict?address=' + CLEAN;
+  const res = await handleRequest(new Request(url), e, { fetchImpl: makeFetch({}) });
+  assert.equal(res.status, 402);
+  const reqd = unb64(res.headers.get('payment-required'));
+  assert.equal(reqd.accepts.length, 1);
+  assert.equal(reqd.accepts[0].network, 'eip155:8453');
+  assert.equal(reqd.accepts[0].asset, '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913');
+  assert.equal(reqd.accepts[0].payTo, BASE_PAYTO);
+  assert.equal(reqd.accepts[0].amount, '20000');
+  assert.deepEqual(reqd.accepts[0].extra, { name: 'USD Coin', version: '2' });
+  assert.equal((await res.json()).accepts[0].network, 'base');
+
+  const st = { verify: { isValid: true, payer: '0xPayer' }, settle: { success: true, transaction: '0xTx', network: 'eip155:8453', payer: '0xPayer' } };
+  const paid = await handleRequest(new Request(url, { headers: { 'payment-signature': b64({ x402Version: 2, accepted: reqd.accepts[0], payload: { signature: '0x1' } }) } }), e, { fetchImpl: makeFetch(st) });
+  assert.equal(paid.status, 200);
+  assert.equal(st.lastBody.paymentRequirements.network, 'eip155:8453');
+  const pay = await db.prepare('SELECT * FROM x402_payments').first();
+  assert.equal(pay.network, 'eip155:8453');
+  assert.equal(pay.asset, '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913');
+
+  const wrong = await handleRequest(new Request(url, { headers: { 'payment-signature': b64({ x402Version: 2, accepted: { network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' }, payload: {} }) } }), e, { fetchImpl: makeFetch({}) });
+  assert.equal(wrong.status, 402);
+  assert.match((await wrong.json()).error, /not accepted here/);
+});
+
+test('x402: with both ready, the 402 lists Solana and Base', async () => {
+  cacheClear();
+  resetX402Caches();
+  const db = createMemoryD1();
+  const res = await handleRequest(new Request('https://zaptoll.com/x402/token-verdict?address=' + CLEAN), env(db, { X402_SOLANA: 'on', X402_PAY_TO_BASE: BASE_PAYTO }), { fetchImpl: makeFetch({}) });
+  assert.equal(res.status, 402);
+  assert.deepEqual(unb64(res.headers.get('payment-required')).accepts.map((a) => a.network), ['solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', 'eip155:8453']);
 });

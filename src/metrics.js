@@ -70,7 +70,7 @@ export async function deepHealth(env, config, fetchImpl, version) {
     status: core ? (dexscreener.ok ? 'ok' : 'degraded') : 'down',
     service: 'zaptoll',
     version,
-    checks: { d1, solana_rpc: solana, dexscreener, x402_facilitator: facilitator, x402_usdc_account_ready: payto },
+    checks: { d1, solana_rpc: solana, dexscreener, x402_facilitator: facilitator, x402_usdc_account_ready: payto, x402_base_ready: /^0x[0-9a-fA-F]{40}$/.test(String(config.x402PayToBase || '')) },
     note: 'ok (HTTP 200) covers D1 and Solana RPC. DexScreener being rate limited shows status degraded: verdicts still work and list market checks as unavailable or use cached data. x402 checks are informational.',
     as_of: new Date().toISOString(),
   };

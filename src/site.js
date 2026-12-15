@@ -265,7 +265,7 @@ function pageTerms() {
 <li><strong>Your responsibility.</strong> You and any agent acting for you are solely responsible for trading decisions and their outcomes. Do your own research. Do not rely on a verdict as the only basis for a trade.</li>
 <li><strong>Data sources.</strong> Verdicts use public on-chain data (via Solana and EVM RPC providers) and market data from DexScreener. Data may be delayed, incomplete or unavailable. Third-party data is provided as is, and its providers' terms apply. When market data is stale, the response says so.</li>
 <li><strong>Track record.</strong> ZapToll logs each verdict (address, chain, grade, reasons, price and liquidity at the time) and later checks price and liquidity after 24 hours and 7 days, to measure accuracy. Logs do not store your API key or wallet address; a one-way hash is kept only to count unique payers. ZapToll may publish aggregate accuracy statistics.</li>
-<li><strong>Payments.</strong> A verdict costs 20 credits ($0.02) with an API key, or $0.02 in USDC per request over x402 on Solana. Credits for calls that fail upstream are refunded. For x402, the payment is settled only after the verdict is produced; if the verdict fails, the payment is not settled. On-chain payments are final once settled.</li>
+<li><strong>Payments.</strong> A verdict costs 20 credits ($0.02) with an API key, or $0.02 in USDC per request over x402 (on Solana or Base, whichever networks the payment request lists). Credits for calls that fail upstream are refunded. For x402, the payment is settled only after the verdict is produced; if the verdict fails, the payment is not settled. On-chain payments are final once settled.</li>
 <li><strong>Limitation of liability.</strong> To the fullest extent permitted by law, ZapToll is not liable for any trading losses, lost profits or other damages arising from use of or reliance on a verdict. ZapToll's total liability for token_verdict is limited to the amount you paid for the verdicts in question in the 30 days before the claim.</li>
 <li><strong>Acceptable use.</strong> Do not use token_verdict to facilitate fraud, market manipulation or sanctions evasion, or to misrepresent a verdict as an endorsement by ZapToll.</li>
 </ol>
@@ -1094,7 +1094,7 @@ Client setup (Claude Code, Claude Desktop, Cursor, OpenAI API, generic JSON): ${
 - Rates, yields, mortgage rates, inflation, jobs, GDP: economic_indicator. Currencies: fx_rate. US weather: weather_forecast.
 - A US street address (verify, geocode, flood zone, neighborhood): property_lookup. Flood only: flood_zone. Wildfire: fire_zone. All hazards: property_risk. Insurance cost range: insurance_estimate. Area figures by ZIP, county or state: area_demographics. New housing permits: building_permits. ZIP price and rent trends: zip_housing_trends.
 - Cheapest page text (robots.txt respected): page_read.
-- Pre-trade risk grade for a crypto token or wallet: token_verdict. Also payable per call without a key over x402 ($0.02 USDC on Solana) at ${ORIGIN}/x402/token-verdict.
+- Pre-trade risk grade for a crypto token or wallet: token_verdict. Also payable per call without a key over x402 ($0.02 USDC on Base or Solana, whichever the 402 response lists; 503 means x402 is temporarily unavailable, so use a key) at ${ORIGIN}/x402/token-verdict.
 - Credits left: wallet_balance (free).
 
 ## Prices

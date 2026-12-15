@@ -61,7 +61,7 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `building_permits`: 5 credits. New housing units permitted by county, metro or city (Census).
 - `zip_housing_trends`: 5 credits. FHFA price index plus Census value and rent trends for a ZIP.
 - `page_read`: 2 credits. Cheapest page text as Markdown; respects robots.txt.
-- `token_verdict`: 20 credits. Pre-trade risk grade A to F for a crypto token or wallet (Solana, Ethereum, Base, BSC, Arbitrum, Polygon). A risk signal, not advice. Also payable without a key over x402 ($0.02 USDC on Solana) at https://zaptoll.com/x402/token-verdict.
+- `token_verdict`: 20 credits. Pre-trade risk grade A to F for a crypto token or wallet (Solana, Ethereum, Base, BSC, Arbitrum, Polygon). A risk signal, not advice. Also payable without a key over x402 ($0.02 USDC on Base or Solana, whichever the 402 response lists) at https://zaptoll.com/x402/token-verdict.
 - `wallet_balance`: free.
 
 Failed upstream calls are refunded. When credits run out the server answers 402 and charges nothing. Top up by card or with USDC on Solana: https://zaptoll.com/docs

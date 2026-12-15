@@ -82,6 +82,8 @@ function configFromEnv(env) {
     solanaRpcUrl: env.SOLANA_RPC_URL || '',
     evmRpc: { ethereum: env.EVM_RPC_ETHEREUM || '', base: env.EVM_RPC_BASE || '', bsc: env.EVM_RPC_BSC || '', arbitrum: env.EVM_RPC_ARBITRUM || '', polygon: env.EVM_RPC_POLYGON || '' },
     x402PayTo: String(env.X402_PAY_TO || env.USDC_SOLANA_DEPOSIT_ADDRESS || '').trim(),
+    x402PayToBase: String(env.X402_PAY_TO_BASE || '').trim(),
+    x402Solana: String(env.X402_SOLANA || 'auto').trim(),
     x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
     metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),

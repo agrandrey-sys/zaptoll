@@ -131,7 +131,7 @@ REST is available too: `GET /v1/pricing`, `GET /v1/usage`, and the OpenAPI spec 
 
 ## Pay per call with x402 (token_verdict)
 
-`token_verdict` can also be paid per request with [x402](https://x402.org), no API key: $0.02 in USDC on Solana.
+`token_verdict` can also be paid per request with [x402](https://x402.org), no API key: $0.02 in USDC on Base or Solana. The 402 response lists the networks that are ready right now; if none is ready the endpoint answers 503 and you can use an API key instead.
 
 ```bash
 curl -i "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN&chain=solana"
@@ -258,7 +258,7 @@ Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`
 
 ## Environment
 
-token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_FACILITATOR_URL` (default PayAI), `X402_ENABLED` (default on), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
+token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_PAY_TO_BASE` (optional 0x address that receives Base USDC; turns on the Base option), `X402_SOLANA` (`auto` by default: offer Solana only once the payTo USDC token account exists; `on`/`off` force it), `X402_FACILITATOR_URL` (default PayAI), `X402_ENABLED` (default on), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
 
 Copy `.env.example`. The process reads the environment directly. There is no dotenv loader.
 
