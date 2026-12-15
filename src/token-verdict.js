@@ -1,11 +1,14 @@
 import { HttpError } from './errors.js';
 import { fetchJson } from './upstream.js';
 import { cacheGet, cacheSet } from './cache.js';
+import { EVM_DEX, evmPoolLiquidity, simulateSellTransfer } from './evm-liquidity.js';
 
 /**
  * token_verdict (1.5.0): a pre-trade risk grade for a crypto token or wallet.
  * Sources (free, terms reviewed): Solana RPC via Helius (our own key), DexScreener public API
- * (market data, attributed), PublicNode public EVM RPC. Every check that could not run is listed
+ * (market data, attributed), PublicNode public EVM RPC or our own Alchemy key. When DexScreener is unavailable,
+ * EVM liquidity is read from DEX pool contracts on-chain (no third-party data terms), priced with Coinbase.
+ * Not used: GeckoTerminal/CoinGecko keyless API (commercial use needs a paid plan), Birdeye (needs an account). Every check that could not run is listed
  * as unavailable; nothing is guessed. Not used, on purpose: GoPlus and Honeypot.is (their terms bar
  * commercial reuse or resale), Etherscan free tier (non-commercial only), RugCheck (terms unclear).
  */
@@ -218,6 +221,40 @@ const PER_POOL_AMMS = new Set([
   'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo', // Meteora DLMM
   'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK', // Raydium CLMM
 ]);
+
+async function coinbaseSpot(product, fetchImpl) {
+  const hit = cacheGet('verdict:cb:' + product);
+  if (hit) return hit;
+  const body = await fetchJson('https://api.exchange.coinbase.com/products/' + product + '/ticker', fetchImpl, { timeoutMs: 2000, headers: { 'user-agent': 'ZapToll/1.5 (+https://zaptoll.com)' } });
+  const p = num(body?.price);
+  if (!p) throw new Error('no price');
+  cacheSet('verdict:cb:' + product, p, 60_000);
+  return p;
+}
+
+function evmEstimatedChecks(m) {
+  const L = m.liquidity_usd || 0;
+  const why = m.why || 'DexScreener was unavailable';
+  const note = ' Estimated from on-chain pool reserves (' + m.venues.join(', ') + ') because ' + why + '.';
+  const out = [];
+  if (!m.pools_found) out.push(check('liquidity', 'DEX liquidity', 'warn', 'No trading pool found on ' + m.venues.join(', ') + ' against the main quote assets (' + why + '). It may trade on another venue (for example Uniswap v4) or not at all.', 20, true));
+  else if (L < 1_000) out.push(check('liquidity', 'DEX liquidity', 'fail', 'Trading pools exist but hold almost no liquidity (about ' + usd(L) + '). This is typical after liquidity has been pulled.' + note, 40, true));
+  else if (L < 10_000) out.push(check('liquidity', 'DEX liquidity', 'fail', 'Very thin liquidity (about ' + usd(L) + ').' + note, 30, true));
+  else if (L < 50_000) out.push(check('liquidity', 'DEX liquidity', 'warn', 'Low liquidity (about ' + usd(L) + ').' + note, 15, true));
+  else if (L < 250_000) out.push(check('liquidity', 'DEX liquidity', 'warn', 'Modest liquidity (about ' + usd(L) + ').' + note, 6, true));
+  else out.push(check('liquidity', 'DEX liquidity', 'pass', 'Deep liquidity (about ' + usd(L) + ' across ' + m.pair_count + ' pool' + (m.pair_count === 1 ? '' : 's') + ').' + note, 0, true));
+  out.push(unavailable('token_age', 'Token age', why + ', so no listing date.', true));
+  out.push(unavailable('sell_activity', 'Sell activity (honeypot hint)', why + '.'));
+  return out;
+}
+
+function sellSimCheck(sim) {
+  if (!sim) return unavailable('sell_simulation', 'Sell simulation (honeypot)', 'Not simulated: no trading pool was found to test against.');
+  if (sim.status === 'ok') return check('sell_simulation', 'Sell simulation (honeypot)', 'pass', 'A simulated transfer into the trading pool (the first step of a sell) went through. This does not measure the sell tax.', 0);
+  if (sim.status === 'sell_blocked') return { ...check('sell_simulation', 'Sell simulation (honeypot)', 'fail', 'Honeypot sign: in a simulation, sending the token into its trading pool (a sell) was blocked while a normal transfer worked (' + sim.reason + ').', 45, true), hard: true };
+  if (sim.status === 'all_blocked') return check('sell_simulation', 'Sell simulation (honeypot)', 'fail', 'In a simulation, transfers of this token failed for a fresh wallet (' + sim.reason + '). Trading may be paused or restricted to certain wallets.', 25, true);
+  return unavailable('sell_simulation', 'Sell simulation (honeypot)', 'Could not simulate: ' + sim.reason + '.');
+}
 
 async function solPriceUsd(fetchImpl) {
   const hit = cacheGet('verdict:solusd');
@@ -496,8 +533,22 @@ async function evmVerdict(address, chain, kindHint, fetchImpl, nowMs, cacheDb, e
   const decimals = decW && decW !== '0x' ? parseInt(decW.slice(-64), 16) : null;
   const supplyRaw = supplyW && supplyW !== '0x' ? BigInt('0x' + (supplyW.slice(2) || '0')) : null;
   if (supplyRaw == null && decimals == null) throw new HttpError(400, 'not_a_token', 'That contract does not look like an ERC-20 token (no totalSupply or decimals). You were not charged.', { refund: true });
-  const market = dexR.ok ? marketFromPairs(dexR.value, address, nowMs) : null;
+  let market = dexR.ok ? marketFromPairs(dexR.value, address, nowMs) : null;
   if (market && dexR.value?.stale_minutes) market.stale_minutes = dexR.value.stale_minutes;
+  let marketSource = dexR.ok ? (dexR.value?.stale_minutes ? 'dexscreener_cached' : 'dexscreener') : null;
+  let sellPool = market?.top_pair?.pair_address && /^0x[0-9a-fA-F]{40}$/.test(market.top_pair.pair_address) ? market.top_pair.pair_address : null;
+  if ((!dexR.ok || !market) && EVM_DEX[chain]) {
+    // DexScreener unavailable or without data: read liquidity straight from the DEX pool contracts.
+    const nat = await settle(coinbaseSpot(EVM_DEX[chain].native + '-USD', fetchImpl));
+    const est = await settle(evmPoolLiquidity({ chain, token: address, decimals, nativeUsd: nat.ok ? nat.value : null, batch: (calls) => evmBatch(rpc, calls, fetchImpl, 4000) }));
+    if (est.ok && est.value && est.value.native_priced) {
+      const v = est.value;
+      market = { estimated: true, why: dexR.ok ? 'DexScreener had no data for this token' : 'DexScreener was unavailable', liquidity_reported: true, liquidity_usd: v.liquidity_usd, pair_count: v.pools_with_liquidity, pools_found: v.pools_found, venues: v.venues, price_usd: v.price_usd, top_pair: v.top_pool ? { dex: v.top_pool.venue, pair_address: v.top_pool.pool, liquidity_usd: v.top_pool.liquidity_usd, url: null, chain: EVM_CHAINS[chain].dex } : null };
+      marketSource = 'onchain_estimate';
+      sellPool = v.sell_pool;
+    }
+  }
+  const sim = sellPool ? await settle(simulateSellTransfer({ rpc, token: address, pool: sellPool, fetchImpl })) : null;
   const issuer = knownIssuer(chain, address);
   const established = Boolean(issuer || (market && market.liquidity_usd >= 1_000_000 && market.age_ms != null && market.age_ms >= 180 * 86400000));
   const checks = [];
@@ -531,10 +582,11 @@ async function evmVerdict(address, chain, kindHint, fetchImpl, nowMs, cacheDb, e
   if (found('trading')) checks.push(check('trading_switch', 'Trading switch', active ? 'warn' : 'info', 'Trading can be turned on by the owner (and in some contracts back off).' + caveat, pen(8)));
   if (supplyRaw === 0n) checks.push(check('supply', 'Supply', 'warn', 'Total supply is zero.', 10));
   checks.push(unavailable('transfer_tax', 'Actual buy/sell tax', 'Needs a sell simulation; free commercial sources for this are not available, so it is not checked.'));
-  checks.push(unavailable('sell_simulation', 'Sell simulation (honeypot)', 'Not simulated; see the sell-activity hint instead.'));
+  checks.push(sim ? (sim.ok ? sellSimCheck(sim.value) : unavailable('sell_simulation', 'Sell simulation (honeypot)', 'The simulation did not complete.')) : sellSimCheck(null));
   checks.push(unavailable('holder_concentration', 'Holder concentration', 'Needs a holder index; free commercial sources are not available on EVM, so it is not checked.', true));
   checks.push(unavailable('lp_locked', 'LP locked or burned', 'Liquidity-lock status is not checked yet.'));
-  if (dexR.ok) checks.push(...marketChecks(market, established));
+  if (marketSource === 'onchain_estimate') checks.push(...evmEstimatedChecks(market));
+  else if (dexR.ok) checks.push(...marketChecks(market, established));
   else { checks.push(unavailable('liquidity', 'DEX liquidity', 'DexScreener was unavailable (rate limited or slow).', true)); checks.push(unavailable('token_age', 'Token age', 'DexScreener was unavailable.', true)); checks.push(unavailable('sell_activity', 'Sell activity (honeypot hint)', 'DexScreener was unavailable.')); }
   const token = {
     name: decodeString(nameW) || market?.name || null,
@@ -545,7 +597,7 @@ async function evmVerdict(address, chain, kindHint, fetchImpl, nowMs, cacheDb, e
     proxy_implementation: impl,
     known_issuer: issuer,
   };
-  return { kind: 'token', rpc, checks, market, token, established, marketSource: dexR.ok ? (dexR.value?.stale_minutes ? 'dexscreener_cached' : 'dexscreener') : null };
+  return { kind: 'token', rpc, checks, market, token, established, marketSource, nativeSymbol: EVM_DEX[chain]?.native };
 }
 
 function publicChecks(checks) { return checks.map(({ core, hard, cap, ...c }) => c); }
@@ -585,7 +637,8 @@ export async function computeVerdict(query, ctx = {}) {
     const extra = String(ctx.config?.evmRpc?.[chain] || '');
     const e = await evmVerdict(address, chain, kind, fetchImpl, nowMs, ctx.cacheDb ?? ctx.db, extra);
     sources.push(e.rpc === extra ? chain + ' RPC (private endpoint)' : 'Public ' + chain + ' RPC (' + new URL(e.rpc).hostname + ')');
-    if (e.marketSource) sources.push('DexScreener');
+    if (e.marketSource && e.marketSource.startsWith('dexscreener')) sources.push('DexScreener');
+    if (e.marketSource === 'onchain_estimate') sources.push('On-chain DEX pool reserves', 'Coinbase (' + e.nativeSymbol + ' price)');
     result = { market: null, ...e };
   }
   const liq = result.checks.find((c) => c.id === 'liquidity');

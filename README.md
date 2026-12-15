@@ -131,6 +131,8 @@ REST is available too: `GET /v1/pricing`, `GET /v1/usage`, and the OpenAPI spec 
 
 ## Pay per call with x402 (token_verdict)
 
+How `token_verdict` gets EVM market data: DexScreener first; if DexScreener is unavailable or has no data, liquidity is read straight from DEX pool contracts on-chain (Uniswap v2/v3, SushiSwap, PancakeSwap, QuickSwap, Aerodrome) and priced with Coinbase. Each EVM token also gets a sell simulation (an `eth_call` only, nothing is sent): a throwaway wallet is given a small balance through a state override, and we check whether a transfer into the trading pool, the first step of a sell, is blocked while a normal transfer works. It does not measure the sell tax.
+
 `token_verdict` can also be paid per request with [x402](https://x402.org), no API key: $0.02 in USDC on Base or Solana. The 402 response lists the networks that are ready right now; if none is ready the endpoint answers 503 and you can use an API key instead.
 
 ```bash
