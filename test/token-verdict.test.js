@@ -4,6 +4,7 @@ import test from 'node:test';
 import { handleRequest } from '../src/worker.js';
 import { createMemoryD1 } from '../support/d1-mock.js';
 import { cacheClear } from '../src/cache.js';
+import { renderSite } from '../src/site.js';
 import { computeVerdict, parseTokenVerdictArgs, checkVerdictOutcomes, VERDICT_DISCLAIMER } from '../src/token-verdict.js';
 
 const RPC = 'https://mainnet.helius-rpc.com/?api-key=test';
@@ -331,4 +332,10 @@ test('DexScreener rate limited: stale cache is used and labelled, otherwise mark
   assert.equal(none.grade, 'C');
   assert.ok(none.reasons.some((r) => /capped at C/.test(r)));
   assert.equal(none.confidence, 'medium');
+});
+
+test('token_verdict terms are published and linked from capabilities and docs', () => {
+  assert.match(renderSite('/terms').body, /id="token-verdict"/);
+  assert.doesNotMatch(renderSite('/terms').body, /attorney/i);
+  for (const p of ['/capabilities', '/docs']) assert.match(renderSite(p).body, /\/terms#token-verdict/);
 });

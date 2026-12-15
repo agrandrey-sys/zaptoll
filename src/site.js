@@ -122,6 +122,7 @@ function pageDocs() {
     description: 'How to call all ' + MCP_TOOLS.length + ' ZapToll tools (insider trades, earnings dates, stocks, crypto, SEC financials and search, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics, building permits, ZIP housing trends, web, PDFs, screenshots) over MCP or REST. Connect Claude, Cursor, or any Streamable HTTP client.',
     path: '/docs',
     body: `<h1>Docs</h1>
+<p class="note">token_verdict is a risk signal, not financial advice: see the <a href="/terms#token-verdict">token_verdict terms and disclaimer</a>.</p>
 <h2>ZapToll in one pass</h2>
 <ol>
 <li><strong>What it is:</strong> live data tools for AI agents (stock and crypto prices, web search, web pages, PDFs, screenshots, SEC records, US property checks), one key, pay per successful call. 1 credit = $0.001.</li>
@@ -245,7 +246,7 @@ function pageTerms() {
     description: 'Terms for ZapToll prepaid API credits, operated by Selective Ventures LLC. Pay per successful call. No monthly minimum.',
     path: '/terms',
     body: `<h1>Terms</h1>
-<p>Last updated December 13, 2026. These terms are an agreement between you and ${esc(OPERATOR)} for ZapToll, the prepaid API at zaptoll.com. Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>Last updated December 14, 2026. These terms are an agreement between you and ${esc(OPERATOR)} for ZapToll, the prepaid API at zaptoll.com. Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <h2>The service</h2>
 <p>ZapToll sells prepaid credits you spend on the tools listed on <a href="/pricing">the pricing page</a>. 1 credit = $0.001. There is no monthly minimum. A new key may include a starter grant. The grant amount is whatever <code>GET /v1/pricing</code> reports for that server, and we can change the grant for keys created later.</p>
 <h2>Calls and refunds</h2>
@@ -256,6 +257,19 @@ function pageTerms() {
 <p>Do not use ZapToll to reach private networks, to hammer the starter grant, or to disrupt the service. The web reader blocks loopback, link-local, and private addresses on purpose. Do not ask the service to fetch a URL you are not allowed to access. We may suspend a key that abuses rate limits or the starter grant. The rate limit is 60 calls per minute per key, and key creation is limited per IP.</p>
 <h2>Data and uptime</h2>
 <p>Prices, pages, filings and other data come from public sources: the URL you name, Coinbase, CoinGecko as a fallback, SEC EDGAR, US government agencies (Census Bureau, FEMA, FHFA, National Weather Service), FRED, the ECB and CAL FIRE. We do not promise that upstream data is complete, current, or fit for a trading or legal decision. The service is provided as available. We will try not to change a documented request shape without a note on <a href="/docs">the docs</a>.</p>
+<h2 id="token-verdict">Pre-trade token verdict ("token_verdict")</h2>
+<ol>
+<li><strong>What it is.</strong> token_verdict returns an automated risk grade (A to F), a 0-100 score and reasons for a crypto token or wallet address, computed from public blockchain data and third-party market data at the time of the request.</li>
+<li><strong>Not advice.</strong> A verdict is general, automated information only. It is not financial, investment, legal, tax or trading advice, not a recommendation or solicitation to buy, sell or hold any asset, and not an offer of any security or service. ZapToll is not a broker, dealer, investment adviser or fiduciary.</li>
+<li><strong>No guarantee.</strong> Verdicts can be wrong. Automated checks can miss scams, honeypots, rug pulls, malicious code or market manipulation, and can flag legitimate tokens. A good grade does not mean a token is safe; a bad grade does not mean it is a scam. Some checks may be unavailable for a given request; unavailable checks are listed in the response and are not guessed.</li>
+<li><strong>Your responsibility.</strong> You and any agent acting for you are solely responsible for trading decisions and their outcomes. Do your own research. Do not rely on a verdict as the only basis for a trade.</li>
+<li><strong>Data sources.</strong> Verdicts use public on-chain data (via Solana and EVM RPC providers) and market data from DexScreener. Data may be delayed, incomplete or unavailable. Third-party data is provided as is, and its providers' terms apply. When market data is stale, the response says so.</li>
+<li><strong>Track record.</strong> ZapToll logs each verdict (address, chain, grade, reasons, price and liquidity at the time) and later checks price and liquidity after 24 hours and 7 days, to measure accuracy. Logs do not store your API key or wallet address; a one-way hash is kept only to count unique payers. ZapToll may publish aggregate accuracy statistics.</li>
+<li><strong>Payments.</strong> A verdict costs 20 credits ($0.02) with an API key, or $0.02 in USDC per request over x402 on Solana. Credits for calls that fail upstream are refunded. For x402, the payment is settled only after the verdict is produced; if the verdict fails, the payment is not settled. On-chain payments are final once settled.</li>
+<li><strong>Limitation of liability.</strong> To the fullest extent permitted by law, ZapToll is not liable for any trading losses, lost profits or other damages arising from use of or reliance on a verdict. ZapToll's total liability for token_verdict is limited to the amount you paid for the verdicts in question in the 30 days before the claim.</li>
+<li><strong>Acceptable use.</strong> Do not use token_verdict to facilitate fraud, market manipulation or sanctions evasion, or to misrepresent a verdict as an endorsement by ZapToll.</li>
+</ol>
+<p><strong>Short disclaimer</strong> (included in every token_verdict response): Risk signal only. Not financial advice, not a recommendation to buy or sell, and not a guarantee. These automated checks of public on-chain and market data can miss scams and can flag safe tokens. Do your own research; you are responsible for your trades.</p>
 <h2>Liability</h2>
 <p>To the extent the law allows, ${esc(OPERATOR)} is not liable for lost profits or upstream data, and our total liability related to the service is limited to the amount you paid us for credits in the three months before the claim. The starter grant is not a payment.</p>
 <h2>Disputes</h2>
@@ -432,6 +446,7 @@ function pageCapabilities() {
     path: '/capabilities',
     body: `<h1>Capabilities</h1>
 <p class="lede">Everything your AI agent can do with one ZapToll key. Each card shows what the tool does, what to send, a real sample answer and the price. You pay only for successful calls, a fraction of a cent each.</p>
+<p class="note">token_verdict is a risk signal, not financial advice: see the <a href="/terms#token-verdict">token_verdict terms and disclaimer</a>.</p>
 ${keyCta({ compact: true })}
 <div class="cap-hot"><p><strong>Featured: insider trades.</strong> <a href="/capabilities#insider_trades"><code>insider_trades</code></a> reads SEC Form 4 filings: who bought or sold, their role, shares, price, dollar value and whether it was a pre-planned trade, for one ticker or the whole market (${esc(priceText(PRICES.insiderTrades.credits))} per call). Pair it with <a href="/capabilities#earnings_calendar"><code>earnings_calendar</code></a>. Guide: <a href="/guides/insider-trade-alerts-agent">Insider buying alerts agent</a>. Congressional trades are not offered: federal law bars commercial use of those disclosure reports.</p></div>
 <h2>The menu</h2>
