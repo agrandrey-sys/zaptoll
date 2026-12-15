@@ -1,5 +1,7 @@
 # ZapToll
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-agrandrey-sys-zaptoll-58b3e2e9/badge.svg)](https://www.tensorblock.co/mcp/servers/github-agrandrey-sys-zaptoll-58b3e2e9)
+
 **The data toolbox for finance and real estate AI agents, over MCP and REST: 26 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
