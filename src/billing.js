@@ -329,7 +329,7 @@ export function createBilling(db) {
         credits_required: spec.credits,
         balance_credits: decision.balance,
         credits_charged: 0,
-        topup: '/v1/billing/sandbox-topup',
+        topup: '/v1/billing/stripe/checkout',
       });
     }
 

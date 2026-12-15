@@ -176,11 +176,26 @@ export function buildOpenAPI(starterCredits) {
       },
       '/v1/billing/sandbox-topup': {
         post: {
-          summary: 'Sandbox top-up',
-          description: 'Adds credits without a real payment. Disable with ZAPTOLL_SANDBOX_TOPUP=0.',
+          summary: 'Sandbox top-up (disabled on zaptoll.com)',
+          description: 'Local development only. Off unless ZAPTOLL_SANDBOX_TOPUP=1 and never on in production; zaptoll.com returns 403. Use Stripe checkout or USDC to add credits.',
           security: [{ bearer: [] }],
           responses: { '200': { description: 'Balance increased' }, '403': { description: 'Sandbox disabled' } },
         },
+      },
+      '/x402/token-verdict': {
+        get: {
+          summary: 'token_verdict paid per request with x402 (no API key)',
+          description: 'Returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1 JSON body asking for $0.02 USDC on Solana. Retry with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1). Verified and settled through the PayAI facilitator; if the verdict fails the payment is not settled. A risk signal, not financial advice.',
+          parameters: [
+            { name: 'address', in: 'query', required: true, schema: { type: 'string', examples: ['JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'] }, description: 'Token mint or contract, or wallet address.' },
+            { name: 'chain', in: 'query', schema: { type: 'string', enum: ['solana', 'ethereum', 'base', 'bsc', 'arbitrum', 'polygon'] }, description: 'Chain; defaults from the address format.' },
+            { name: 'kind', in: 'query', schema: { type: 'string', enum: ['auto', 'token', 'wallet'], default: 'auto' }, description: 'Force token or wallet.' },
+          ],
+          responses: { '200': { description: 'Verdict, with PAYMENT-RESPONSE (v2) or X-PAYMENT-RESPONSE (v1) receipt header' }, '400': { description: 'Invalid input (no payment asked)' }, '402': { description: 'Payment required or not accepted' } },
+        },
+      },
+      '/health/deep': {
+        get: { summary: 'Deep health: 200 when D1 and Solana RPC work (503 otherwise); status degraded when DexScreener is rate limited. Cached 30 s.' },
       },
       '/v1/billing/stripe/checkout': {
         post: { summary: 'Create a Stripe Checkout session', security: [{ bearer: [] }] },

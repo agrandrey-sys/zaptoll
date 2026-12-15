@@ -72,7 +72,7 @@ test('MCP server lists tools and calls the API', async () => {
     mcp.notify('notifications/initialized');
     const listed = await mcp.request('tools/list', {});
     const names = listed.result.tools.map((tool) => tool.name).sort();
-    assert.deepEqual(names, ['area_demographics', 'building_permits', 'company_financials', 'crypto_quote', 'earnings_calendar', 'economic_indicator', 'fire_zone', 'flood_zone', 'fx_rate', 'insider_trades', 'insurance_estimate', 'market_pulse', 'page_read', 'page_screenshot', 'pdf_extract', 'property_lookup', 'property_risk', 'records_entity', 'sec_search', 'stock_quote', 'wallet_balance', 'weather_forecast', 'web_read', 'web_search', 'zip_housing_trends']);
+    assert.deepEqual(names, ['area_demographics', 'building_permits', 'company_financials', 'crypto_quote', 'earnings_calendar', 'economic_indicator', 'fire_zone', 'flood_zone', 'fx_rate', 'insider_trades', 'insurance_estimate', 'market_pulse', 'page_read', 'page_screenshot', 'pdf_extract', 'property_lookup', 'property_risk', 'records_entity', 'sec_search', 'stock_quote', 'token_verdict', 'wallet_balance', 'weather_forecast', 'web_read', 'web_search', 'zip_housing_trends']);
     for (const tool of listed.result.tools) {
       assert.equal(tool.annotations.readOnlyHint, true);
       assert.equal(tool.annotations.destructiveHint, false);

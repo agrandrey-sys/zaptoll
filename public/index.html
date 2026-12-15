@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ZapToll: one key, live data for finance and real estate AI agents (stocks, SEC, rates, flood, fire, insurance, web)</title>
-  <meta name="description" content="25 live data tools for AI agents: insider trades, earnings dates, stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, housing permits and price trends, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
+  <meta name="description" content="26 live data tools for AI agents: pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, housing permits and price trends, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
   <link rel="canonical" href="https://zaptoll.com/">
   <meta property="og:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
-  <meta property="og:description" content="25 live data tools for AI agents: insider trades, earnings dates, stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, housing permits and price trends, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
+  <meta property="og:description" content="26 live data tools for AI agents: pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, housing permits and price trends, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
   <meta property="og:url" content="https://zaptoll.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="ZapToll">
   <meta property="og:image" content="https://zaptoll.com/icon.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
-  <meta name="twitter:description" content="25 live data tools for AI agents: insider trades, earnings dates, stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, housing permits and price trends, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
+  <meta name="twitter:description" content="26 live data tools for AI agents: pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, housing permits and price trends, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
   <meta name="twitter:image" content="https://zaptoll.com/icon.png">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -26,7 +26,7 @@
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Web",
       "url": "https://zaptoll.com/",
-      "description": "Pay-per-call MCP server with 25 data tools for finance and real estate agents: insider trades (SEC Form 4), earnings dates, stock and crypto quotes, SEC financials and full-text search, economic indicators, FX, weather, flood and fire zones, all-hazard risk, insurance estimates, demographics, building permits, ZIP home price and rent trends, web search, pages, PDFs and screenshots. Prepaid credits, no monthly minimum.",
+      "description": "Pay-per-call MCP server with 26 data tools for finance and real estate agents: pre-trade crypto token risk grades, insider trades (SEC Form 4), earnings dates, stock and crypto quotes, SEC financials and full-text search, economic indicators, FX, weather, flood and fire zones, all-hazard risk, insurance estimates, demographics, building permits, ZIP home price and rent trends, web search, pages, PDFs and screenshots. Prepaid credits, no monthly minimum.",
       "image": "https://zaptoll.com/icon.png",
       "offers": {
         "@type": "Offer",
@@ -77,7 +77,7 @@
       </div>
       <p class="devline"><span>For developers, one line gets your agent a key:</span> <code>curl -s -X POST https://zaptoll.com/v1/keys</code></p>
       <ul class="proof">
-        <li><strong>25</strong> live tools</li>
+        <li><strong>26</strong> live tools</li>
         <li><strong>1</strong> key and one balance</li>
         <li>from <strong>$0.003</strong> a call</li>
         <li>most calls <strong>under 2.5 s</strong> in our tests</li>
@@ -210,7 +210,7 @@
 
     <section id="capabilities" class="section">
       <div class="section-head">
-        <h2>Twenty-five tools, one key</h2>
+        <h2>Twenty-six tools, one key</h2>
         <p>Each has a menu card with what to send, a real sample answer and the price. <a href="/capabilities">See all capabilities</a>.</p>
       </div>
       <div class="cap-tiles">
@@ -238,6 +238,7 @@
         <a class="cap-tile" href="/capabilities#building_permits"><strong>Building permits</strong><span>$0.005</span><em>New homes by county, metro, city</em></a>
         <a class="cap-tile" href="/capabilities#zip_housing_trends"><strong>ZIP housing trends</strong><span>$0.005</span><em>Price index, values and rents</em></a>
         <a class="cap-tile" href="/capabilities#page_read"><strong>Page text</strong><span>$0.002</span><em>Cheapest read, obeys robots.txt</em></a>
+        <a class="cap-tile" href="/capabilities#token_verdict"><strong>Token verdict</strong><span>$0.020</span><em>Pre-trade risk grade, not advice</em></a>
         <a class="cap-tile" href="/capabilities#wallet_balance"><strong>Balance check</strong><span>free</span><em>What your key has left</em></a>
       </div>
       <p class="hint">Why one key: the search APIs we compared (Tavily, Exa, You.com, Keenable) focus on web search and page content. ZapToll puts markets, insider trades, company financials, filings, economic data, property risk, insurance estimates, PDFs, screenshots and the web behind one key and one balance. For high-volume web search alone, some search APIs cost less per search. <a href="/capabilities#compare">See the honest comparison</a>.</p>
@@ -471,6 +472,12 @@
           <p class="amount"><span>2</span> credits</p>
           <p class="usd-line">$0.002</p>
           <p>Cheapest page reader: clean text and Markdown from a public URL, obeying robots.txt.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/crypto/token-verdict</p>
+          <p class="amount"><span>20</span> credits</p>
+          <p class="usd-line">$0.020</p>
+          <p>Pre-trade risk grade (A to F) for a Solana or EVM token or wallet, with plain reasons. A risk signal, not advice.</p>
         </article>
       </div>
     </section>

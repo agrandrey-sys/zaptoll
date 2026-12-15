@@ -1,6 +1,6 @@
 # ZapToll
 
-**The data toolbox for finance and real estate AI agents, over MCP and REST: 25 pay-per-call tools for insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -45,6 +45,7 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `building_permits` | 5 credits ($0.005) | New housing units permitted by county, metro or city (Census Building Permits Survey): latest month, year to date, change from last year |
 | `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
 | `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
+| `token_verdict` | 20 credits ($0.02) | Pre-trade risk grade A to F for a Solana or EVM token or wallet, with plain reasons and a list of checks that could not run. A risk signal, not financial advice or a guarantee |
 | `wallet_balance` | free | Read the credit balance of your key |
 
 All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, FHFA, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
@@ -127,6 +128,19 @@ claude mcp add --transport http zaptoll https://api.zaptoll.com/mcp \
 3. Ask your agent to read a page, check the BTC price, or look up an SEC filer.
 
 REST is available too: `GET /v1/pricing`, `GET /v1/usage`, and the OpenAPI spec at <https://api.zaptoll.com/openapi.json>.
+
+## Pay per call with x402 (token_verdict)
+
+`token_verdict` can also be paid per request with [x402](https://x402.org), no API key: $0.02 in USDC on Solana.
+
+```bash
+curl -i "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN&chain=solana"
+# HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1-style JSON body.
+# An x402 client signs the USDC payment and retries with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1).
+```
+
+The payment is verified and settled through the PayAI facilitator. If the verdict fails, the payment is not settled.
+token_verdict is a risk signal only: not financial advice, not a recommendation and not a guarantee.
 
 ## Topping up
 
@@ -243,6 +257,8 @@ From a checkout, drop this into Cursor or Claude Desktop (`mcp.json`). Paths can
 Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`, `page_screenshot`, `pdf_extract`, `property_lookup`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
 
 ## Environment
+
+token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_FACILITATOR_URL` (default PayAI), `X402_ENABLED` (default on), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
 
 Copy `.env.example`. The process reads the environment directly. There is no dotenv loader.
 

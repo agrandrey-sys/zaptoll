@@ -300,6 +300,18 @@ export const TOOL_CARDS = [
     page: null,
   },
   {
+    tool: 'token_verdict',
+    name: 'Pre-trade token verdict',
+    plain: 'Before an agent buys a crypto token, get a risk grade A to F with plain reasons: mint and freeze authority, taxes, holder concentration, liquidity, token age, sell activity (honeypot hint), and for EVM tokens proxy, owner and blacklist powers. Checks that could not run are listed, never guessed. A risk signal only, not financial advice or a guarantee.',
+    useFor: 'screening a token or wallet before a trade',
+    input: { address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', chain: 'solana' },
+    output: { grade: 'A', score: 100, verdict: 'low risk', confidence: 'medium', reasons: [], unavailable_checks: ['holder_concentration', 'sell_simulation', 'lp_locked'], market: { price_usd: 0.18, liquidity_usd: 2355443 }, disclaimer: 'Risk signal only. Not financial advice...' },
+    priceKey: 'tokenVerdict',
+    measured: '0.2–2.6 s',
+    rest: 'GET /v1/crypto/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN&chain=solana',
+    page: null,
+  },
+  {
     tool: 'wallet_balance',
     name: 'Balance check',
     plain: 'How much credit your key has left. Free, so an agent can check before it spends.',

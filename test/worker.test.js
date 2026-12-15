@@ -318,7 +318,7 @@ test('streamable HTTP MCP lists tools and charges for a call', async () => {
     method: 'POST',
     body: { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
   });
-  assert.deepEqual(listed.json.result.tools.map((tool) => tool.name).sort(), ['area_demographics', 'building_permits', 'company_financials', 'crypto_quote', 'earnings_calendar', 'economic_indicator', 'fire_zone', 'flood_zone', 'fx_rate', 'insider_trades', 'insurance_estimate', 'market_pulse', 'page_read', 'page_screenshot', 'pdf_extract', 'property_lookup', 'property_risk', 'records_entity', 'sec_search', 'stock_quote', 'wallet_balance', 'weather_forecast', 'web_read', 'web_search', 'zip_housing_trends']);
+  assert.deepEqual(listed.json.result.tools.map((tool) => tool.name).sort(), ['area_demographics', 'building_permits', 'company_financials', 'crypto_quote', 'earnings_calendar', 'economic_indicator', 'fire_zone', 'flood_zone', 'fx_rate', 'insider_trades', 'insurance_estimate', 'market_pulse', 'page_read', 'page_screenshot', 'pdf_extract', 'property_lookup', 'property_risk', 'records_entity', 'sec_search', 'stock_quote', 'token_verdict', 'wallet_balance', 'weather_forecast', 'web_read', 'web_search', 'zip_housing_trends']);
   const called = await call(db, '/mcp', {
     method: 'POST',
     headers: { authorization: `Bearer ${created.json.api_key}` },

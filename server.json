@@ -2,9 +2,9 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.zaptoll/mcp",
   "title": "ZapToll",
-  "description": "25 pay-per-call tools for finance and real estate agents: insider trades, SEC, rates, housing, risk",
+  "description": "26 pay-per-call tools for finance, real estate and crypto agents: token risk, insider trades, SEC",
   "websiteUrl": "https://zaptoll.com",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "remotes": [
     {
       "type": "streamable-http",

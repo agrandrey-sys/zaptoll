@@ -13,7 +13,7 @@ import { CENSUS_ATTRIBUTION, DEFAULT_ACS_YEAR, femaFlood } from './property.js';
  *   National Weather Service, Coinbase Exchange public market data.
  */
 
-export const DATA_UA = 'ZapToll/1.4 (+https://zaptoll.com; admin@zaptoll.com)';
+export const DATA_UA = 'ZapToll/1.5 (+https://zaptoll.com; admin@zaptoll.com)';
 const HEADERS = { 'user-agent': DATA_UA, accept: 'application/json' };
 
 function bad(code, message) {

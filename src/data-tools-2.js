@@ -5,6 +5,7 @@ import { FHFA_ZIP3 } from './fhfa-zip3.js';
 import { ZIP3_STATES } from './zip3-states.js';
 import { readPublicPageEdge } from './edge-read.js';
 import { validateEdgeUrl } from './edge-ssrf.js';
+import { parseTokenVerdictArgs, tokenVerdictTool } from './token-verdict.js';
 
 /**
  * Data tools added in 1.4.0. Free public sources only:
@@ -14,7 +15,7 @@ import { validateEdgeUrl } from './edge-ssrf.js';
  * and FINRA short interest (FINRA's equity data terms forbid charging for it).
  */
 
-const UA = 'ZapToll/1.4 (+https://zaptoll.com; admin@zaptoll.com)';
+const UA = 'ZapToll/1.5 (+https://zaptoll.com; admin@zaptoll.com)';
 
 function bad(code, message) { return new HttpError(400, code, message); }
 function str(v) { return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
@@ -545,4 +546,5 @@ export const DATA_TOOLS_2 = [
   { name: 'building_permits', priceKey: 'buildingPermits', parse: parsePermitArgs, run: buildingPermitsTool },
   { name: 'zip_housing_trends', priceKey: 'zipHousingTrends', parse: parseZipTrendArgs, run: zipHousingTrendsTool },
   { name: 'page_read', priceKey: 'pageRead', parse: parsePageReadArgs, run: pageReadTool },
+  { name: 'token_verdict', priceKey: 'tokenVerdict', parse: parseTokenVerdictArgs, run: tokenVerdictTool },
 ];

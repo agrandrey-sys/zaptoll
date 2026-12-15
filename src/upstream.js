@@ -25,6 +25,25 @@ export const UPSTREAM_HOSTS = new Set([
   'www.fema.gov',
   // 1.4.0
   'www2.census.gov',
+  // 1.5.0 token_verdict and x402
+  'mainnet.helius-rpc.com',
+  'api.mainnet-beta.solana.com',
+  'api.dexscreener.com',
+  'ethereum-rpc.publicnode.com',
+  'base-rpc.publicnode.com',
+  'bsc-rpc.publicnode.com',
+  'arbitrum-one-rpc.publicnode.com',
+  'polygon-bor-rpc.publicnode.com',
+  'facilitator.payai.network',
+  // Optional private EVM RPCs (free-tier keys), used only when set as secrets.
+  'eth-mainnet.g.alchemy.com',
+  'base-mainnet.g.alchemy.com',
+  'arb-mainnet.g.alchemy.com',
+  'polygon-mainnet.g.alchemy.com',
+  'bnb-mainnet.g.alchemy.com',
+  'mainnet.base.org',
+  'bsc-dataseed.bnbchain.org',
+  'arb1.arbitrum.io',
 ]);
 
 export async function fetchJson(url, fetchImpl, { headers = {}, timeoutMs = 12000, method = 'GET', body } = {}) {

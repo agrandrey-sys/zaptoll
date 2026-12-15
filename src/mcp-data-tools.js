@@ -195,6 +195,30 @@ export function dataToolDefs({ priceLabel, billed, authNote, balanceNote }) {
       output: { url: S('string', 'URL sent.', ['https://www.sec.gov/about']), final_url: S('string', 'URL after redirects.', ['https://www.sec.gov/about']), title: S('string', 'Page title.', ['About the SEC']), markdown: S('string', 'Main text as Markdown.', ['# About the SEC']), word_count: S('integer', 'Words in markdown.', [812]), truncated: S('boolean', 'True when cut at max_chars.', [false]), robots_txt: S('string', 'Whether robots.txt was found and allowed the page.', ['checked, allowed']) },
       requiredOut: ['url', 'title', 'markdown', 'word_count', 'truncated'],
     }),
+    def({
+      name: 'token_verdict', title: 'Pre-trade risk grade for a crypto token or wallet', key: 'tokenVerdict',
+      text: 'Call this before a trade: returns a risk grade A to F with a 0 to 100 score, plain reasons, every check with pass, warn, fail or unavailable, and a price and liquidity snapshot. Solana (default) checks mint and freeze authority, Token-2022 taxes and permanent delegates, holder concentration, liquidity, liquidity against market value, token age and sell activity (honeypot hint). EVM chains (ethereum, base, bsc, arbitrum, polygon) check upgradeable proxies, owner and renounce status, mint, blacklist, pause and tax functions in the code, and DEX liquidity. EVM chains are best effort: free public RPCs often rate limit, and then the call fails and is refunded. Wallet addresses get a history check. Checks that could not run are listed as unavailable, never guessed. A risk signal only: not financial advice and not a guarantee. Do not use it for price quotes (crypto_quote) or as proof a token is safe.',
+      input: {
+        address: S('string', 'Token mint or contract address, or a wallet address. Solana base58 or EVM 0x address.', ['JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'], { minLength: 32, maxLength: 44 }),
+        chain: S('string', 'Chain: solana (default for base58), ethereum (default for 0x), base, bsc, arbitrum or polygon.', ['solana'], { enum: ['solana', 'ethereum', 'base', 'bsc', 'arbitrum', 'polygon'] }),
+        kind: S('string', 'auto (default) detects token or wallet. Set token or wallet to insist on one.', ['auto'], { enum: ['auto', 'token', 'wallet'], default: 'auto' }),
+      },
+      required: ['address'],
+      output: {
+        grade: S('string', 'Letter grade A (lowest risk) to F (highest risk).', ['A']),
+        score: S('integer', 'Score 0 to 100; higher is lower risk.', [92]),
+        verdict: S('string', 'Plain label for the grade.', ['low risk']),
+        confidence: S('string', 'high, medium or low, from how many core checks could run.', ['high']),
+        summary: S('string', 'One-line plain summary.', ['Grade A (92/100, low risk) for this token. No red flags in the checks we could run.']),
+        reasons: A('Red flags, worst first.', [['Low liquidity ($30K). Expect big slippage.']]),
+        checks: A('Every check with id, label, status (pass, warn, fail, info, unavailable), detail and penalty.', [[{ id: 'mint_authority', status: 'pass' }]]),
+        unavailable_checks: A('Ids of checks that could not run.', [['sell_simulation', 'lp_locked']]),
+        market: O('Price and liquidity at call time from DexScreener, or null.', [{ price_usd: 0.52, liquidity_usd: 2400000 }]),
+        disclaimer: S('string', 'Risk-signal disclaimer.', ['Risk signal only. Not financial advice...']),
+        verdict_id: S(['string', 'null'], 'Id of the logged verdict, used for the public track record.', ['vd_1a2b3c']),
+      },
+      requiredOut: ['grade', 'score', 'verdict', 'reasons', 'checks', 'disclaimer'],
+    }),
   ];
 }
 
@@ -204,6 +228,7 @@ export const DATA_TOOL_EXAMPLES = {
   building_permits: { arguments: { cbsa: '40900' }, note: 'Or county_fips 06061, or city Austin with state TX.' },
   zip_housing_trends: { arguments: { zip: '95603' }, note: 'FHFA price index plus Census value and rent trends.' },
   page_read: { arguments: { url: 'https://www.sec.gov/about' }, note: 'Use web_read when you also need the links.' },
+  token_verdict: { arguments: { address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', chain: 'solana' }, note: 'A risk signal, not advice. Also payable per call with x402 at /x402/token-verdict.' },
   crypto_quote: { arguments: { symbols: 'BTC,ETH,SOL' }, note: 'One charge covers up to 10 coins.' },
   company_financials: { arguments: { ticker: 'AAPL', period: 'annual', limit: 4 }, note: 'Use period quarterly for 3-month results.' },
   sec_search: { arguments: { query: '"data center" capacity', forms: '10-K', from: '2026-01-01' }, note: 'Then open document_url with web_read.' },

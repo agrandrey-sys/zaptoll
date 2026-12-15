@@ -9,6 +9,9 @@ import { parseTickers, stockQuotes } from './quotes.js';
 import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
 import { parsePropertyArgs, propertyLookup } from './property.js';
 import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
+import { handleX402, X402_PATH } from './x402.js';
+import { checkVerdictOutcomes } from './token-verdict.js';
+import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
 import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
@@ -53,7 +56,8 @@ function intEnv(value, fallback) {
 function configFromEnv(env) {
   const production = env.ZAPTOLL_ENV === 'production';
   const flag = env.ZAPTOLL_SANDBOX_TOPUP;
-  const sandboxRequested = flag == null || flag === '' || !['0', 'false', 'no', 'off'].includes(String(flag).toLowerCase());
+  // Sandbox (free test credits) is OFF unless explicitly turned on, and never on in production.
+  const sandboxRequested = ['1', 'true', 'yes', 'on'].includes(String(flag ?? '').toLowerCase());
   return {
     production,
     sandbox: production ? false : sandboxRequested,
@@ -75,6 +79,12 @@ function configFromEnv(env) {
     publicUrl: (env.ZAPTOLL_PUBLIC_URL || '').replace(/\/$/, ''),
     censusApiKey: env.CENSUS_API_KEY || '',
     acsYear: env.ACS_YEAR || '',
+    solanaRpcUrl: env.SOLANA_RPC_URL || '',
+    evmRpc: { ethereum: env.EVM_RPC_ETHEREUM || '', base: env.EVM_RPC_BASE || '', bsc: env.EVM_RPC_BSC || '', arbitrum: env.EVM_RPC_ARBITRUM || '', polygon: env.EVM_RPC_POLYGON || '' },
+    x402PayTo: String(env.X402_PAY_TO || env.USDC_SOLANA_DEPOSIT_ADDRESS || '').trim(),
+    x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
+    x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
+    metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),
   };
 }
 
@@ -210,7 +220,9 @@ async function metered(ctx, spec, exec) {
       credits_required: spec.credits,
       balance_credits: decision.balance,
       credits_charged: 0,
-      topup: '/v1/billing/sandbox-topup',
+      topup: '/v1/billing/stripe/checkout',
+      topup_usdc: '/v1/billing/usdc',
+      x402: 'Or pay per call in USDC without a key: GET /x402/token-verdict (token_verdict only).',
     });
   }
   try {
@@ -439,7 +451,7 @@ async function handleMcp(request, ctx) {
           endpoint: price.path,
           method: 'GET',
           hash: await fingerprintHash({ tool: name, ...query }),
-        }, () => tool.run(query, { fetchImpl: ctx.deps.fetchImpl, resolveImpl: ctx.deps.resolveImpl, config: ctx.config, providers: ctx.providers, retryDelayMs: ctx.deps.retryDelayMs }));
+        }, () => tool.run(query, { fetchImpl: ctx.deps.fetchImpl, resolveImpl: ctx.deps.resolveImpl, config: ctx.config, providers: ctx.providers, retryDelayMs: ctx.deps.retryDelayMs, db: ctx.env.DB, payer: callCtx.key.id }));
       } else {
         return mcpResult(id, { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true }, stream);
       }
@@ -514,6 +526,22 @@ export async function handleRequest(request, env = {}, deps = {}) {
 
     if (request.method === 'GET' && (url.pathname === '/health' || url.pathname === '/healthz')) {
       return jsonResponse({ ok: true, service: 'zaptoll', version: VERSION, runtime: 'cloudflare-workers' }, 200, { 'x-request-id': requestId });
+    }
+    if (request.method === 'GET' && url.pathname === '/health/deep') {
+      const h = await deepHealth(env, config, fetchImpl, VERSION);
+      return jsonResponse(h, h.ok ? 200 : 503, { 'x-request-id': requestId });
+    }
+    if (request.method === 'GET' && url.pathname === '/v1/admin/metrics') {
+      const header = request.headers.get('authorization') || '';
+      const token = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : '';
+      if (!config.metricsTokenSha256 || !token || (await sha256Hex(token)) !== config.metricsTokenSha256) {
+        throw new HttpError(401, 'unauthorized', 'Metrics need the admin metrics token.');
+      }
+      const days = Math.min(90, Math.max(1, Number.parseInt(url.searchParams.get('days') || '7', 10) || 7));
+      return jsonResponse(await usageMetrics(env.DB, { days }), 200, { 'x-request-id': requestId });
+    }
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_PATH) {
+      return await handleX402(request, url, { config, env, fetchImpl, requestId });
     }
     if (request.method === 'GET' && url.pathname === '/v1/demo/status') {
       const ip = request.headers.get('cf-connecting-ip') || 'unknown';
@@ -793,7 +821,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         endpoint: price.path,
         method: 'GET',
         hash: await fingerprintHash({ tool: dataTool.name, ...query }),
-      }, () => dataTool.run(query, { fetchImpl, resolveImpl, config, providers, retryDelayMs: deps.retryDelayMs }));
+      }, () => dataTool.run(query, { fetchImpl, resolveImpl, config, providers, retryDelayMs: deps.retryDelayMs, db: env.DB, payer: key.id }));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/stocks/quote') {
@@ -950,6 +978,11 @@ export default {
       if (result.refreshed !== undefined) console.log(JSON.stringify({ event: 'sec_tickers_refresh', ...result }));
     }).catch(() => {});
     if (ctx?.waitUntil) ctx.waitUntil(sec);
+    // token_verdict track record: 24-hour and 7-day outcome checks. Never throws.
+    const outcomes = checkVerdictOutcomes(env.DB, globalThis.fetch.bind(globalThis)).then((result) => {
+      if (Object.values(result || {}).some((v) => v && v !== 0)) console.log(JSON.stringify({ event: 'verdict_outcomes', ...result }));
+    }).catch((err) => console.log(JSON.stringify({ event: 'verdict_outcomes_error', message: err instanceof Error ? err.message.slice(0, 200) : 'failed' })));
+    if (ctx?.waitUntil) ctx.waitUntil(outcomes);
     await work;
   },
 };
