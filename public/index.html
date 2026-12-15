@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZapToll: live stock, crypto, web and property data for AI assistants</title>
+  <title>ZapToll: one key, live data for your AI agent (stocks, crypto, web, PDFs, SEC, property)</title>
   <meta name="description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
   <link rel="canonical" href="https://zaptoll.com/">
   <meta property="og:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
@@ -54,28 +54,65 @@
       ZapToll
     </a>
     <nav>
-      <a href="#demo" id="nav-demo" hidden>Try it free</a>
-      <a href="#how">How it works</a>
-      <a href="#connect">Connect</a>
-      <a href="/pricing">Pricing</a>
-      <a href="#playground">Playground</a>
+      <a href="#demo" id="nav-demo">Demo</a>
+      <a href="/capabilities">Capabilities</a>
+      <a href="/guides">Guides</a>
       <a href="/docs">Docs</a>
+      <a href="/pricing">Pricing</a>
+      <a class="nav-cta" href="#connect">Get key</a>
     </nav>
     <div id="balance-pill" class="pill">No key yet</div>
   </header>
 
   <main id="top">
     <section class="hero">
-      <p class="eyebrow">For ChatGPT, Claude, Cursor and the AI assistants people build</p>
-      <h1>Give your AI assistant live data.</h1>
-      <p class="hero-sentence">Live stock, crypto, web and property data for AI assistants. Pay a fraction of a cent per question. No sign-up.</p>
-      <p class="lede">Built for people who make or use AI assistants: developers, traders, researchers and real-estate pros who want answers from today's data, not last year's.</p>
+      <p class="eyebrow">For AI agents and the people who build them</p>
+      <h1>One key. Live data for your AI agent.</h1>
+      <p class="hero-sentence">Stock and crypto prices, web search, web pages, PDFs, screenshots, SEC filings and US property checks, for AI assistants and the agents you build. A fraction of a cent per lookup. No sign-up.</p>
+      <p class="lede">For developers building agents, and for anyone who wants Claude, Cursor or ChatGPT to answer from today's data instead of last year's.</p>
       <p class="badge"><strong>$5 free</strong> · about 500 searches · no card</p>
       <div class="hero-actions">
-        <a class="primary-link big" href="#demo">Try it free, right here</a>
+        <a class="primary-link big" href="#demo">Try it live, no key</a>
         <a class="ghost-link" href="#connect">Get your free key</a>
       </div>
+      <p class="devline"><span>For developers, one line gets your agent a key:</span> <code>curl -s -X POST https://zaptoll.com/v1/keys</code></p>
+      <ul class="proof">
+        <li><strong>9</strong> live tools</li>
+        <li><strong>1</strong> key and one balance</li>
+        <li>from <strong>$0.003</strong> a call</li>
+        <li><strong>0.3–2.5 s</strong> per call in our tests</li>
+      </ul>
       <p id="sandbox-banner" class="banner" hidden>Sandbox top-ups are on. Turn <code>ZAPTOLL_SANDBOX_TOPUP</code> off before this server takes real traffic.</p>
+    </section>
+
+    <section id="demo" class="section" hidden>
+      <div class="section-head">
+        <h2>Try it live. Real data, no key, no sign-up.</h2>
+        <p>Pick a question type, press Run. This is real, live data, the same your AI assistant would get. <strong id="demo-left">5</strong> free tries left today.</p>
+      </div>
+      <div class="tabs" role="tablist" id="demo-tabs">
+        <button type="button" class="tab active" data-demo="stock_quote" role="tab" aria-selected="true">Stock quote</button>
+        <button type="button" class="tab" data-demo="market_pulse" role="tab" aria-selected="false">Crypto price</button>
+        <button type="button" class="tab" data-demo="web_search" role="tab" aria-selected="false">Web search</button>
+        <button type="button" class="tab" data-demo="property_lookup" role="tab" aria-selected="false">Property check</button>
+      </div>
+      <div class="demo-box">
+        <form id="demo-form">
+          <label id="demo-label" for="demo-input">Stock symbols, up to 5 (for example NVDA for Nvidia)</label>
+          <div class="demo-row">
+            <input id="demo-input" value="NVDA,AAPL,MSFT" spellcheck="false" autocomplete="off" maxlength="200">
+            <button type="submit" id="demo-run">Run it</button>
+          </div>
+          <p id="demo-hint" class="hint">Prices are up to 15 minutes delayed. With your key this costs $0.003.</p>
+        </form>
+        <div id="demo-out" class="demo-out" aria-live="polite"></div>
+        <div id="demo-cta" class="demo-cta" hidden>
+          <p><strong>Like it? Get your free key.</strong> $5 free, about 500 searches, no card. Plug it into your AI assistant in about a minute.</p>
+          <a class="primary-link" href="#connect">Get your free key</a>
+          <button type="button" id="demo-raw-toggle" class="ghost-btn">Show the raw data (for developers)</button>
+        </div>
+        <pre id="demo-raw" class="result" hidden></pre>
+      </div>
     </section>
 
     <section id="how" class="section">
@@ -112,35 +149,70 @@
       </div>
     </section>
 
-    <section id="demo" class="section" hidden>
+    <section id="workflows" class="section">
       <div class="section-head">
-        <h2>Try it now. No key, no signup.</h2>
-        <p>Pick a question type, press Run. This is real, live data, the same your AI assistant would get. <strong id="demo-left">5</strong> free tries left today.</p>
+        <h2>What your agent can do every day</h2>
+        <p>Real daily jobs, the tools each one uses, and what a run costs at today's prices.</p>
       </div>
-      <div class="tabs" role="tablist" id="demo-tabs">
-        <button type="button" class="tab active" data-demo="stock_quote" role="tab" aria-selected="true">Stock quote</button>
-        <button type="button" class="tab" data-demo="market_pulse" role="tab" aria-selected="false">Crypto price</button>
-        <button type="button" class="tab" data-demo="web_search" role="tab" aria-selected="false">Web search</button>
-        <button type="button" class="tab" data-demo="property_lookup" role="tab" aria-selected="false">Property check</button>
-      </div>
-      <div class="demo-box">
-        <form id="demo-form">
-          <label id="demo-label" for="demo-input">Stock symbols, up to 5 (for example NVDA for Nvidia)</label>
-          <div class="demo-row">
-            <input id="demo-input" value="NVDA,AAPL,MSFT" spellcheck="false" autocomplete="off" maxlength="200">
-            <button type="submit" id="demo-run">Run it</button>
-          </div>
-          <p id="demo-hint" class="hint">Prices are up to 15 minutes delayed. With your key this costs $0.003.</p>
-        </form>
-        <div id="demo-out" class="demo-out" aria-live="polite"></div>
-        <div id="demo-cta" class="demo-cta" hidden>
-          <p><strong>Like it? Get your free key.</strong> $5 free, about 500 searches, no card. Plug it into your AI assistant in about a minute.</p>
-          <a class="primary-link" href="#connect">Get your free key</a>
-          <button type="button" id="demo-raw-toggle" class="ghost-btn">Show the raw data (for developers)</button>
-        </div>
-        <pre id="demo-raw" class="result" hidden></pre>
+      <div class="wf-grid">
+        <article class="wf">
+          <h3>Morning market brief</h3>
+          <p>Prices for your watchlist and coins, then the biggest mover's latest SEC filing and the news behind the move.</p>
+          <p class="wf-tools"><code>stock_quote</code> <code>market_pulse</code> <code>records_entity</code> <code>web_search</code></p>
+          <p class="wf-cost"><strong>$0.026</strong> per run · once a day</p>
+          <p><a href="/guides/stock-watchlist-agent-mcp">How to build it</a></p>
+        </article>
+        <article class="wf">
+          <h3>Watchlist alerts</h3>
+          <p>Check 5 stocks and your coins every hour while the US market is open. Alert only on big moves.</p>
+          <p class="wf-tools"><code>stock_quote</code> <code>market_pulse</code></p>
+          <p class="wf-cost"><strong>$0.006</strong> per run · hourly, 7 checks · about $0.042 a day</p>
+          <p><a href="/guides/stock-watchlist-agent-mcp">How to build it</a></p>
+        </article>
+        <article class="wf">
+          <h3>SEC filing check</h3>
+          <p>Flag new 10-K, 10-Q, 8-K or insider (Form 4) filings for each company you follow.</p>
+          <p class="wf-tools"><code>records_entity</code></p>
+          <p class="wf-cost"><strong>$0.010</strong> per run · per company · about $0.10 for 10 companies a day</p>
+          <p><a href="/stock-research-agent">How to build it</a></p>
+        </article>
+        <article class="wf">
+          <h3>Property due diligence on a new lead</h3>
+          <p>Verify the address, the FEMA flood zone and neighborhood numbers, then search for public context.</p>
+          <p class="wf-tools"><code>property_lookup</code> <code>web_search</code></p>
+          <p class="wf-cost"><strong>$0.060</strong> per run · per lead</p>
+          <p><a href="/property-due-diligence-agent">How to build it</a></p>
+        </article>
+        <article class="wf">
+          <h3>Research with sources</h3>
+          <p>Search, read the two best pages, read the PDF report, and take one screenshot as proof.</p>
+          <p class="wf-tools"><code>web_search</code> <code>web_read</code> <code>pdf_extract</code> <code>page_screenshot</code></p>
+          <p class="wf-cost"><strong>$0.045</strong> per run · per question</p>
+          <p><a href="/capabilities#workflows">How to build it</a></p>
+        </article>
       </div>
     </section>
+
+    <section id="capabilities" class="section">
+      <div class="section-head">
+        <h2>Nine tools, one key</h2>
+        <p>Each has a menu card with what to send, a real sample answer and the price. <a href="/capabilities">See all capabilities</a>.</p>
+      </div>
+      <div class="cap-tiles">
+        <a class="cap-tile" href="/capabilities#stock_quote"><strong>Stock quotes</strong><span>$0.003</span><em>Up to 5 US tickers per call</em></a>
+        <a class="cap-tile" href="/capabilities#market_pulse"><strong>Crypto prices</strong><span>$0.003</span><em>BTC, ETH, SOL and more</em></a>
+        <a class="cap-tile" href="/capabilities#web_search"><strong>Web search</strong><span>$0.010</span><em>Titles, links, snippets</em></a>
+        <a class="cap-tile" href="/capabilities#web_read"><strong>Read a web page</strong><span>$0.005</span><em>Clean text from any public page</em></a>
+        <a class="cap-tile" href="/capabilities#pdf_extract"><strong>Read a PDF</strong><span>$0.020</span><em>Text page by page</em></a>
+        <a class="cap-tile" href="/capabilities#page_screenshot"><strong>Page screenshot</strong><span>$0.005</span><em>A real-browser picture</em></a>
+        <a class="cap-tile" href="/capabilities#records_entity"><strong>SEC records</strong><span>$0.010</span><em>Filings and company profile</em></a>
+        <a class="cap-tile" href="/capabilities#property_lookup"><strong>US property check</strong><span>$0.050</span><em>Flood zone and neighborhood</em></a>
+        <a class="cap-tile" href="/capabilities#wallet_balance"><strong>Balance check</strong><span>free</span><em>What your key has left</em></a>
+      </div>
+      <p class="hint">Why one key: the search APIs we compared (Tavily, Exa, You.com, Keenable) focus on web search and page content. ZapToll puts markets, filings, property, PDFs, screenshots and the web behind one key and one balance. For high-volume web search alone, some search APIs cost less per search. <a href="/capabilities#compare">See the honest comparison</a>.</p>
+    </section>
+
+    
 
     <section id="connect" class="section">
       <div class="section-head">
@@ -198,18 +270,23 @@
     <section id="guides" class="section">
       <div class="section-head">
         <h2>Build something with it</h2>
-        <p>Two ready-made recipes, with sample calls and real outputs.</p>
+        <p>Copy-paste guides with real outputs. Each opens with what it does, what you give it, what you get back and the cost. <a href="/guides">All guides</a>.</p>
       </div>
       <div class="price-grid guide-grid">
         <article>
+          <p class="tool">Daily watchlist agent</p>
+          <p>A morning brief for 5 stocks plus crypto, the mover's SEC filing and news. $0.026 a run.</p>
+          <p><a class="primary-link" href="/guides/stock-watchlist-agent-mcp">Start here</a></p>
+        </article>
+        <article>
           <p class="tool">Stock research agent</p>
-          <p>Price, SEC filings and news in one run, about 2.3 cents.</p>
-          <p><a class="primary-link" href="/stock-research-agent">See the recipe</a></p>
+          <p>Price, SEC filings and news for any US ticker. $0.023 a run.</p>
+          <p><a class="primary-link" href="/stock-research-agent">See the guide</a></p>
         </article>
         <article>
           <p class="tool">Property due-diligence agent</p>
-          <p>Verify an address, check the FEMA flood zone, size up the neighborhood, about 6 cents.</p>
-          <p><a class="primary-link" href="/property-due-diligence-agent">See the recipe</a></p>
+          <p>Address, FEMA flood zone and neighborhood for a lead. $0.06 a property.</p>
+          <p><a class="primary-link" href="/property-due-diligence-agent">See the guide</a></p>
         </article>
       </div>
     </section>

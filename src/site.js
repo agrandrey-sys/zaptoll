@@ -4,6 +4,7 @@ import { buildOpenAPI } from './openapi.js';
 import { creditsToUsd, PRICES } from './prices.js';
 import { VERSION } from './version.js';
 import { SAMPLES } from './samples.js';
+import { CHECKED_ON, COMPARE, MEASURED_ON, TOOL_CARDS, WORKFLOWS, cardCredits, priceText } from './catalog.js';
 
 const ORIGIN = 'https://zaptoll.com';
 const SUPPORT = 'support@zaptoll.com';
@@ -49,13 +50,12 @@ function layout({ title, description, path, body }) {
       ZapToll
     </a>
     <nav>
-      <a href="/#demo">Try it free</a>
-      <a href="/docs">Docs</a>
+      <a href="/#demo">Demo</a>
+      <a href="/capabilities">Capabilities</a>
       <a href="/guides">Guides</a>
+      <a href="/docs">Docs</a>
       <a href="/pricing">Pricing</a>
-      <a href="/#playground">Playground</a>
-      <a href="/privacy">Privacy</a>
-      <a href="/terms">Terms</a>
+      <a class="nav-cta" href="/#connect">Get key</a>
     </nav>
   </header>
   <main class="prose">
@@ -63,6 +63,10 @@ function layout({ title, description, path, body }) {
   </main>
   <footer>
     <span>ZapToll</span>
+    <a href="/capabilities">Capabilities</a>
+    <a href="/guides">Guides</a>
+    <a href="/docs">Docs</a>
+    <a href="/llms.txt">llms.txt</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
     <a href="mailto:${SUPPORT}">${SUPPORT}</a>
@@ -115,6 +119,18 @@ function pageDocs() {
     description: 'How to call ZapToll web_read, web_search, stock_quote, market_pulse, records_entity, page_screenshot, pdf_extract, property_lookup, and wallet_balance over MCP or REST. Connect Claude, Cursor, or any Streamable HTTP client.',
     path: '/docs',
     body: `<h1>Docs</h1>
+<h2>ZapToll in one pass</h2>
+<ol>
+<li><strong>What it is:</strong> live data tools for AI agents (stock and crypto prices, web search, web pages, PDFs, screenshots, SEC records, US property checks), one key, pay per successful call. 1 credit = $0.001.</li>
+<li><strong>Get a key (free, no account, no card, $5 of credits):</strong> <code>${esc(KEY_CURL)}</code></li>
+<li><strong>Connect over MCP:</strong> <code>POST ${ORIGIN}/mcp</code> (Streamable HTTP) with header <code>Authorization: Bearer zt_live_…</code>. Claude Code: <code>claude mcp add --transport http zaptoll ${ORIGIN}/mcp --header "Authorization: Bearer YOUR_KEY"</code></li>
+<li><strong>Or plain HTTP:</strong> the same key works on the REST routes below (<a href="/openapi.json">OpenAPI</a>).</li>
+<li><strong>Errors:</strong> 402 means out of credits (nothing is charged), 429 means slow down (60 calls a minute per key), failed upstream calls are refunded.</li>
+</ol>
+<h2>Tools at a glance</h2>
+${capabilityTable()}
+<p class="muted">Sample inputs and real outputs for every tool: <a href="/capabilities">Capabilities</a>. Everything in one text file for LLMs: <a href="/llms-full.txt">/llms-full.txt</a>.</p>
+<h2>Details</h2>
 <p>ZapToll is a pay-per-call MCP server for public web pages, web search, page screenshots, PDF text, US property address checks, delayed US stock quotes, crypto prices, and SEC filings. One credit is $0.001. A new key starts with a starter grant (5,000 credits, $5.00, unless this deployment overrides it). Failed upstream calls are refunded. A call you cannot afford returns HTTP 402 and does not change the balance.</p>
 <p>Create a key with <code>POST /v1/keys</code>. Send it as <code>Authorization: Bearer zt_live_…</code>. The homepage playground mints one in the browser so you can try a call without a form.</p>
 <p>The remote MCP endpoint is <code>POST ${ORIGIN}/mcp</code> (Streamable HTTP). <code>GET /mcp</code> returns 405 with <code>Allow: POST</code> because this server does not open an SSE stream on GET. <code>tools/list</code> does not require a key. <code>tools/call</code> does.</p>
@@ -182,6 +198,8 @@ function pagePricing(starterCredits) {
     description: 'ZapToll prices: 5 credits to read or screenshot a page, 10 for a web search or an SEC filer, 20 to extract a PDF, 50 for a US property address check, 3 for a stock quote or a crypto market pulse, and free balance checks. 1 credit = $0.001.',
     path: '/pricing',
     body: `<h1>Pricing</h1>
+${keyCta({ compact: true })}
+<p>Daily workflows and their cost per run: <a href="/capabilities#workflows">Capabilities</a>.</p>
 <p>Prepaid credits. 1 credit = $0.001. No monthly minimum and no seats. You pay the posted price of a successful call. If the upstream fails, the credits are refunded. If the balance cannot cover the call, the API returns 402 and the balance stays the same.</p>
 <p>A new key on this server starts with <strong>${starterCredits.toLocaleString('en-US')} credits ($${creditsToUsd(starterCredits)})</strong>. <a href="/v1/pricing">GET /v1/pricing</a> is the live figure.</p>
 <table>
@@ -242,11 +260,20 @@ function pageTerms() {
 }
 
 function landing({ path, title, description, heading, lede, body }) {
+  const card = TOOL_CARDS.find((c) => c.page === path);
+  const top = card ? glance({
+    capability: esc(card.plain),
+    inputs: '<code>' + esc(JSON.stringify(card.input)) + '</code>',
+    outputs: '<code>' + esc(Object.keys(card.output).join(', ')) + '</code> (see the sample on <a href="/capabilities#' + card.tool + '">Capabilities</a>)',
+    tools: toolChip(card.tool),
+    price: esc(priceText(cardCredits(card))) + ' per successful call',
+    notIncluded: card.tool === 'property_lookup' ? 'Owner names, sale history, valuations' : '',
+  }) : '';
   return layout({
     title,
     description,
     path,
-    body: `<h1>${esc(heading)}</h1><p>${lede}</p>${body}<p><a href="/docs">Read the docs</a> · <a href="/#playground">Try it in the playground</a> · <a href="/pricing">Pricing</a></p>`,
+    body: `<h1>${esc(heading)}</h1>${top}<p>${lede}</p>${body}${keyCta({ compact: true })}<p><a href="/capabilities">All capabilities</a> · <a href="/docs">Docs</a> · <a href="/#demo">Try it live</a> · <a href="/pricing">Pricing</a></p>`,
   });
 }
 
@@ -328,6 +355,95 @@ export const AGENT_INSTRUCTIONS = [
   'Every tool call needs a Bearer key. If you do not have one, send POST ' + ORIGIN + '/v1/keys with no body. It returns a free key with $5 of credits (5,000 credits, about 500 searches), no card and no signup. Send it as Authorization: Bearer <key>.',
   'Prices are in credits (1 credit = $0.001) and shown in each tool description. Failed upstream calls are refunded.',
 ].join(' ');
+
+
+export const KEY_CURL = 'curl -s -X POST ' + ORIGIN + '/v1/keys';
+
+/** The get-a-key block: plain words for people, the exact command for agents. */
+function keyCta({ compact = false } = {}) {
+  return `<div class="key-cta">
+  <p><strong>Get a free key:</strong> $5 of credits (about 500 searches), no account, no card. On the homepage it is made for you; an agent or script can mint one with one request:</p>
+  <pre class="snippet">${esc(KEY_CURL)}</pre>
+  ${compact ? '' : `<p>The reply contains <code>api_key</code> (starts with <code>zt_live_</code>, shown once). Send it as <code>Authorization: Bearer zt_live_…</code>. Then <a href="/#connect">plug it into Claude, Cursor, ChatGPT or any MCP client</a>, or <a href="/#demo">try the tools first with no key</a>.</p>`}
+</div>`;
+}
+
+/** "At a glance" table every guide and capability page opens with. */
+function glance({ capability, inputs, outputs, tools, price, notIncluded }) {
+  const row = (k, v) => v ? `<tr><th>${k}</th><td>${v}</td></tr>` : '';
+  return `<table class="glance"><caption>At a glance</caption><tbody>
+${row('What it does', capability)}
+${row('You give it', inputs)}
+${row('You get back', outputs)}
+${row('Tools', tools)}
+${row('Price', price)}
+${row('Not included', notIncluded)}
+</tbody></table>`;
+}
+
+const toolChip = (name) => `<code>${esc(name)}</code>`;
+
+function toolCard(card) {
+  const credits = cardCredits(card);
+  return `<article class="cap-card" id="${esc(card.tool)}">
+  <header><h2>${esc(card.name)}</h2><span class="cap-price">${esc(priceText(credits))}</span></header>
+  <p>${esc(card.plain)}</p>
+  <dl class="cap-meta">
+    <dt>Use it for</dt><dd>${esc(card.useFor)}</dd>
+    <dt>MCP tool</dt><dd>${toolChip(card.tool)}</dd>
+    <dt>REST</dt><dd><code>${esc(card.rest)}</code></dd>
+    <dt>Measured time</dt><dd>${esc(card.measured)}</dd>
+  </dl>
+  <p class="cap-label">Input</p>
+  <pre class="snippet">${J(card.input)}</pre>
+  <p class="cap-label">Sample output (real, trimmed)</p>
+  <pre class="snippet">${J(card.output)}</pre>
+  ${card.page ? `<p><a href="${card.page}">More on ${esc(card.name.toLowerCase())}</a></p>` : ''}
+</article>`;
+}
+
+function capabilityTable() {
+  return `<table class="cap-table"><thead><tr><th>Capability</th><th>MCP tool</th><th>Input</th><th>Price</th><th>Measured</th></tr></thead><tbody>
+${TOOL_CARDS.map((card) => `<tr><td><a href="/capabilities#${card.tool}">${esc(card.name)}</a></td><td>${toolChip(card.tool)}</td><td><code>${esc(Object.keys(card.input).join(', ') || 'none')}</code></td><td>${esc(priceText(cardCredits(card)))}</td><td>${esc(card.measured)}</td></tr>`).join('\n')}
+</tbody></table>`;
+}
+
+function workflowTable() {
+  return `<table class="cap-table"><thead><tr><th>Daily workflow</th><th>Tools per run</th><th>Cost per run</th><th>How often</th><th>About per day</th></tr></thead><tbody>
+${WORKFLOWS.map((w) => `<tr><td><strong>${esc(w.name)}</strong><br><span class="muted">${esc(w.plain)}</span></td><td>${w.steps.map(([t, why]) => toolChip(t) + ' <span class="muted">' + esc(why) + '</span>').join('<br>')}</td><td>${w.credits} credits ($${creditsToUsd(w.credits)})</td><td>${esc(w.cadence)}</td><td>$${creditsToUsd(w.credits * w.runsPerDay)}</td></tr>`).join('\n')}
+</tbody></table>`;
+}
+
+function compareTable() {
+  return `<table class="cap-table"><thead><tr><th>Service</th><th>What the key covers</th><th>Web search price</th><th>Getting started</th></tr></thead><tbody>
+${COMPARE.map((r) => `<tr><td><a href="${esc(r.url)}"${r.url.startsWith('http') ? ' rel="noopener nofollow"' : ''}>${esc(r.name)}</a></td><td>${esc(r.covers)}</td><td>${esc(r.search)}</td><td>${esc(r.key)}</td></tr>`).join('\n')}
+</tbody></table>
+<p class="muted">Other services' facts are quoted from their public pricing pages (linked) on ${CHECKED_ON}; check them for current terms. We did not measure other services' speed, so we make no speed claims about them. Honest take: for high-volume web search alone, Exa, Keenable and Tavily cost less per search than ZapToll. ZapToll is for agents that need many kinds of live data (markets, filings, property, PDFs, screenshots and the web) behind one key and one balance.</p>`;
+}
+
+function pageCapabilities() {
+  return layout({
+    title: 'ZapToll capabilities: every live tool for AI agents, with input, sample output and price',
+    description: 'One key, nine live tools for AI agents: stock quotes, crypto prices, web search, web pages, PDFs, screenshots, SEC records, US property checks and a free balance check. Real sample outputs, prices and measured times.',
+    path: '/capabilities',
+    body: `<h1>Capabilities</h1>
+<p class="lede">Everything your AI agent can do with one ZapToll key. Each card shows what the tool does, what to send, a real sample answer and the price. You pay only for successful calls, a fraction of a cent each.</p>
+${keyCta({ compact: true })}
+<h2>The menu</h2>
+${capabilityTable()}
+<p class="muted">Measured times are single end-to-end runs from our own test machine on ${MEASURED_ON}, network included. Your times will vary. 1 credit = $0.001.</p>
+<div class="cap-grid">
+${TOOL_CARDS.map(toolCard).join('\n')}
+</div>
+<h2 id="workflows">Daily workflows</h2>
+<p>What an agent typically runs every day, the tools each run uses and what it costs.</p>
+${workflowTable()}
+<h2 id="compare">How ZapToll compares</h2>
+${compareTable()}
+${keyCta()}
+<p><a href="/#demo">Try it live, no key</a> · <a href="/guides">Guides</a> · <a href="/docs">Docs</a> · <a href="/llms-full.txt">llms-full.txt</a></p>`,
+  });
+}
 
 function serverCard() {
   return {
@@ -415,7 +531,7 @@ const J = (value) => esc(JSON.stringify(value, null, 2));
 const CAPTURED = 'December 14, 2026';
 
 function startBlock() {
-  return `<p><strong>Free to start:</strong> <code>POST ${ORIGIN}/v1/keys</code> returns a key with $5 of credits (5,000 credits, about 500 searches), no card and no signup. Connect it in under a minute: <a href="/#connect">Claude, Cursor, ChatGPT/OpenAI, or any MCP client</a>. Or <a href="/#demo">try the tools on the homepage first</a> with no key.</p>`;
+  return keyCta();
 }
 
 function pageStockAgent() {
@@ -426,6 +542,7 @@ function pageStockAgent() {
     description: 'Give an AI agent live delayed stock quotes, SEC filer profiles and filings, and web search through one MCP key. Sample calls and real outputs. About 2.3 cents per research run.',
     path: '/stock-research-agent',
     body: `<h1>Build a stock research agent</h1>
+${glance({ capability: 'For any US stock: the current price, the company\'s official SEC record and recent filings, and the latest news with links.', inputs: 'A ticker, for example <code>NVDA</code>', outputs: 'Price and daily change, legal name, industry, recent 10-K/10-Q/8-K/Form 4 filings with links, 3 to 10 news results', tools: '<code>stock_quote</code>, <code>records_entity</code>, <code>web_search</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per run' })}
 <p>A research agent needs three things: a price, the company's official record, and what people are saying about it. ZapToll gives an agent all three through one MCP connection and one prepaid balance. No data-vendor contracts, no monthly minimum.</p>
 ${startBlock()}
 <h2>What one research run costs</h2>
@@ -492,6 +609,7 @@ function pagePropertyAgent() {
     description: 'Give an AI agent a US address check with FEMA flood zone and census neighborhood figures, plus web search and PDF reading. Sample calls and real outputs. About 6 cents per property.',
     path: '/property-due-diligence-agent',
     body: `<h1>Build a property due-diligence agent</h1>
+${glance({ capability: 'For any US street address: confirm it exists, locate it, check the FEMA flood zone, size up the neighborhood and find public context.', inputs: 'A US street address, for example <code>233 S Wacker Dr, Chicago, IL 60606</code>', outputs: 'Official matched address, coordinates, county and census tract, FEMA flood zone and hazard flag, census-tract median home value, rent and income, web results', tools: '<code>property_lookup</code>, <code>web_search</code>, optional <code>pdf_extract</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per property, +' + PRICES.pdfExtract.credits + ' with a PDF', notIncluded: 'Owner names, beds, baths, square feet, sale history, valuations' })}
 <p>Before an agent tells a buyer, lender or insurer anything about an address, it should confirm the address exists, locate it, check flood risk and understand the neighborhood. <code>property_lookup</code> does that from public US government data in one call.</p>
 ${startBlock()}
 <h2>What one property costs</h2>
@@ -617,18 +735,31 @@ const GUIDE_WATCHLIST_OUTPUT = "WATCHLIST\n  NVDA       123.62  -3.07%\n  MSFT  
 const GUIDE_STOCK_CALL = {"quotes":[{"symbol":"NVDA","name":"NVIDIA Corporation","price":123.62,"change_pct":-3.07,"market_time":"2026-12-14T21:00:00.000Z","delayed":true,"source":"yahoo_finance"},{"symbol":"MSFT","name":"Microsoft Corporation","price":428.19,"change_pct":-2.66,"market_time":"2026-12-14T21:00:01.000Z","delayed":true,"source":"yahoo_finance"}],"delayed":true,"credits_charged":3,"balance_usd":"4.997"};
 
 function pageGuides() {
+  const watch = PRICES.stockQuote.credits + PRICES.market.credits + PRICES.records.credits + PRICES.webSearch.credits;
+  const stock = PRICES.stockQuote.credits + PRICES.records.credits + PRICES.webSearch.credits;
+  const prop = PRICES.propertyLookup.credits + PRICES.webSearch.credits;
+  const row = (href, title, builds, tools, credits, level) => `<tr><td><a href="${href}">${title}</a></td><td>${builds}</td><td>${tools.map(toolChip).join(' ')}</td><td>${credits} credits ($${creditsToUsd(credits)})</td><td>${level}</td></tr>`;
   return layout({
     title: 'ZapToll guides: build AI agents with live market, web and property data',
-    description: 'Step-by-step tutorials for building AI agents on ZapToll MCP tools: stock and crypto watchlists, stock research, property due diligence. Real calls, real outputs.',
+    description: 'Copy-paste tutorials for building AI agents on ZapToll: daily stock and crypto watchlist, stock research, property due diligence. Every guide lists tools, inputs, outputs and the cost per run, with real outputs.',
     path: '/guides',
     body: `<h1>Guides</h1>
-<p>Plain, copy-paste tutorials. Every guide uses real ZapToll calls with real output, and says what the tools can't do.</p>
+<p class="lede">Copy-paste tutorials. Every guide opens with an "At a glance" table (what it does, what you give it, what you get back, tools, price), uses real calls with real output, and ends with honest limits.</p>
+${keyCta({ compact: true })}
+<h2>Build an agent</h2>
+<table class="cap-table"><thead><tr><th>Guide</th><th>You build</th><th>Tools</th><th>Cost per run</th><th>Level</th></tr></thead><tbody>
+${row('/guides/stock-watchlist-agent-mcp', 'Daily stock and crypto watchlist agent', 'A morning brief script, then the same in Claude or Cursor', ['stock_quote', 'market_pulse', 'records_entity', 'web_search'], watch, 'Start here: raw MCP calls explained')}
+${row('/stock-research-agent', 'Stock research agent', 'Price, SEC record and news for any US ticker', ['stock_quote', 'records_entity', 'web_search'], stock, 'Beginner')}
+${row('/property-due-diligence-agent', 'Property due-diligence agent', 'Address, flood zone and neighborhood check for a lead', ['property_lookup', 'web_search'], prop, 'Beginner')}
+</tbody></table>
+<h2>One tool at a time</h2>
 <ul>
-<li><a href="/guides/stock-watchlist-agent-mcp">Build a daily stock and crypto watchlist agent over MCP</a>: raw MCP calls, a 50-line Python script, then the same thing in Claude or Cursor. About 2.6 cents per brief.</li>
-<li><a href="/stock-research-agent">Build a stock research agent</a>: price, SEC record and news in three calls.</li>
-<li><a href="/property-due-diligence-agent">Build a property due-diligence agent</a>: address check, FEMA flood zone and neighborhood figures.</li>
+<li><a href="/stock-quote-mcp">Stock quotes</a> · <a href="/crypto-price-mcp">Crypto prices</a> · <a href="/web-search-api-for-ai-agents">Web search</a> · <a href="/pay-per-call-web-scraping-mcp">Read a web page</a> · <a href="/sec-filings-api-for-ai-agents">SEC records</a></li>
+<li>Every tool, with input, sample output and price: <a href="/capabilities">Capabilities</a></li>
 </ul>
-${startBlock()}`,
+<h2>Daily workflows and their cost</h2>
+${workflowTable()}
+<p>Code for the guides is on GitHub: <a href="https://github.com/agrandrey-sys/zaptoll/tree/main/docs">agrandrey-sys/zaptoll/docs</a>.</p>`,
   });
 }
 
@@ -639,6 +770,8 @@ function pageGuideWatchlist() {
     description: 'Tutorial: talk to an MCP server with plain JSON-RPC, then build a daily watchlist brief with stock quotes, crypto prices, SEC filings and news. Real calls and output. Free key, no signup.',
     path: '/guides/stock-watchlist-agent-mcp',
     body: `<h1>Build a daily stock and crypto watchlist agent over MCP</h1>
+${glance({ capability: 'A morning brief: prices for up to 5 stocks, BTC and ETH, then the biggest mover\'s latest SEC filing and the news behind the move.', inputs: 'Up to 5 tickers', outputs: 'A plain-text brief with prices, percent moves, the latest filing link and 3 news links', tools: '<code>stock_quote</code>, <code>market_pulse</code>, <code>records_entity</code>, <code>web_search</code>, <code>wallet_balance</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per brief' })}
+${keyCta({ compact: true })}
 <p>By the end of this guide you will have a script that prints a morning brief for up to five tickers: prices, the crypto backdrop, and a closer look at the day's biggest mover (its latest SEC filing and the news behind the move). You will also see the raw MCP messages underneath, so you can wire the same tools into any agent framework.</p>
 <p>Everything below was run against the live service on ${CAPTURED}. Outputs are real and trimmed.</p>
 
@@ -729,6 +862,7 @@ function pageGuideWatchlist() {
 }
 
 const HTML_PATHS = {
+  '/capabilities': pageCapabilities,
   '/guides': pageGuides,
   '/guides/stock-watchlist-agent-mcp': pageGuideWatchlist,
   '/stock-research-agent': pageStockAgent,
@@ -744,56 +878,77 @@ const HTML_PATHS = {
   '/stock-quote-mcp': pageStocks,
 };
 
+function capabilityLines() {
+  return TOOL_CARDS.map((card) => '| ' + card.tool + ' | ' + card.name + ': ' + card.plain + ' | ' + (Object.keys(card.input).join(', ') || 'none') + ' | ' + priceText(cardCredits(card)) + ' | ' + card.measured + ' |').join('\n');
+}
+
+function workflowLines() {
+  return WORKFLOWS.map((w) => '- ' + w.name + ': ' + w.steps.map(([t]) => t).join(' + ') + ' = ' + w.credits + ' credits ($' + creditsToUsd(w.credits) + ') per run, ' + w.cadence + '. ' + w.plain).join('\n');
+}
+
 function llmsTxt() {
   return `# ZapToll
 
-> Pay-per-call MCP server and REST API for AI agents: web search, web page reading, delayed US stock quotes, crypto prices, SEC filings, PDF extraction, page screenshots, and US property address checks (FEMA flood zone, census neighborhood data). Operated by ${OPERATOR}. 1 credit = $0.001. No monthly minimum. Support: ${SUPPORT}.
+> Live data tools for AI agents behind one key: US stock quotes, crypto prices, web search, web page reading, PDF text, page screenshots, SEC company records and US property checks. Pay per successful call (1 credit = $0.001). No account, no card, no monthly minimum. Operated by ${OPERATOR}. Support: ${SUPPORT}.
 
-## Start in one minute (free)
+## Get a free key (do this first)
 
-1. Get a key with $5 of credits, no card, no signup: POST ${ORIGIN}/v1/keys (empty body). 5,000 credits is about 500 searches, 1,600 stock quotes, or 100 property lookups.
-2. MCP endpoint: POST ${ORIGIN}/mcp (Streamable HTTP). Send Authorization: Bearer zt_live_...
-3. Claude Code: claude mcp add --transport http zaptoll ${ORIGIN}/mcp --header "Authorization: Bearer YOUR_KEY"
-4. Try the tools with no key at ${ORIGIN}/#demo (5 free tries per visitor per day).
+${KEY_CURL}
+
+Returns JSON with api_key (zt_live_..., shown once) and 5,000 credits ($5, about 500 searches). Send it as: Authorization: Bearer zt_live_...
+
+## Connect
+
+- MCP (Streamable HTTP): POST ${ORIGIN}/mcp with the Authorization header.
+- Claude Code: claude mcp add --transport http zaptoll ${ORIGIN}/mcp --header "Authorization: Bearer YOUR_KEY"
+- REST: same key on /v1/* routes. OpenAPI: ${ORIGIN}/openapi.json
+- Try without a key: ${ORIGIN}/#demo (5 free tries per visitor per day)
+
+## Capabilities
+
+| MCP tool | What it does | Input | Price | Measured time |
+| --- | --- | --- | --- | --- |
+${capabilityLines()}
+
+Measured times: single end-to-end runs from our test machine on ${MEASURED_ON}. Sample outputs for every tool: ${ORIGIN}/capabilities
 
 ## Which tool to call
 
-- web_search: you need to find pages, news, docs or sources and have no URL yet. ${PRICES.webSearch.credits} credits.
-- web_read: you have a public URL and need its text as Markdown. ${PRICES.webRead.credits} credits.
-- stock_quote: current delayed US stock or ETF price, up to 5 tickers per call. ${PRICES.stockQuote.credits} credits.
-- market_pulse: crypto prices in USD (BTC, ETH, SOL and more). ${PRICES.market.credits} credits.
-- records_entity: official SEC company record: names, addresses, SIC code, recent 10-K, 10-Q, 8-K, Form 4 filings. ${PRICES.records.credits} credits.
-- property_lookup: verify a US street address, geocode it, FEMA flood zone, census-tract home value, rent, income. ${PRICES.propertyLookup.credits} credits.
-- pdf_extract: public PDF URL to text by page. ${PRICES.pdfExtract.credits} credits.
-- page_screenshot: real-browser screenshot of a public page, only when you must see it. ${PRICES.pageScreenshot.credits} credits.
-- wallet_balance: your credit balance. Free.
+- No URL yet, need pages or news: web_search, then web_read on the best result.
+- Have a URL: web_read. A PDF link: pdf_extract. Must see the page: page_screenshot.
+- US stock or ETF price: stock_quote. Crypto price: market_pulse.
+- Official US public company record or filings: records_entity.
+- US street address (verify, flood zone, neighborhood): property_lookup. It does not return owner, beds, baths, square feet, sale history or valuation.
+- Credits left: wallet_balance (free).
 
-## Docs
+## Daily workflows and cost per run
 
-- [Full tool reference with example calls](${ORIGIN}/llms-full.txt): every tool, arguments, prices and sample calls in one file
-- [Docs](${ORIGIN}/docs): per-tool reference, REST, and Claude, Cursor, ChatGPT/OpenAI and generic MCP setup
-- [Pricing](${ORIGIN}/pricing): credit prices and the starter grant
-- [OpenAPI](${ORIGIN}/openapi.json): REST API, OpenAPI 3.1
-- [MCP server card](${ORIGIN}/.well-known/mcp/server-card.json): tools, input schemas, Streamable HTTP, Bearer auth
-- [MCP discovery](${ORIGIN}/.well-known/mcp.json): endpoint and key URL
-- [Privacy](${ORIGIN}/privacy) and [Terms](${ORIGIN}/terms)
+${workflowLines()}
 
-## Guides
+## Guides (each opens with an At a glance table: capability, inputs, outputs, tools, price)
 
 - [All guides](${ORIGIN}/guides)
-- [Build a daily stock and crypto watchlist agent over MCP](${ORIGIN}/guides/stock-watchlist-agent-mcp): raw MCP JSON-RPC calls, a 50-line Python client, Claude Code and Cursor setup, real output
-- [Build a stock research agent](${ORIGIN}/stock-research-agent): quotes, SEC filings and news, with real sample output
-- [Build a property due-diligence agent](${ORIGIN}/property-due-diligence-agent): address, flood zone and neighborhood, with real sample output
-- [SEC filings API for AI agents](${ORIGIN}/sec-filings-api-for-ai-agents)
-- [Pay-per-call web scraping MCP](${ORIGIN}/pay-per-call-web-scraping-mcp)
-- [Crypto price MCP](${ORIGIN}/crypto-price-mcp)
-- [Web search API for AI agents](${ORIGIN}/web-search-api-for-ai-agents)
-- [Stock quote MCP](${ORIGIN}/stock-quote-mcp)
+- [Daily stock and crypto watchlist agent over MCP](${ORIGIN}/guides/stock-watchlist-agent-mcp)
+- [Stock research agent](${ORIGIN}/stock-research-agent)
+- [Property due-diligence agent](${ORIGIN}/property-due-diligence-agent)
+- Single tools: [stock quotes](${ORIGIN}/stock-quote-mcp), [crypto prices](${ORIGIN}/crypto-price-mcp), [web search](${ORIGIN}/web-search-api-for-ai-agents), [web pages](${ORIGIN}/pay-per-call-web-scraping-mcp), [SEC records](${ORIGIN}/sec-filings-api-for-ai-agents)
+
+## Reference
+
+- [Capabilities](${ORIGIN}/capabilities): every tool with input, real sample output, price and measured time
+- [Full reference for LLMs](${ORIGIN}/llms-full.txt): every tool, argument, price and a sample call in one file
+- [Docs](${ORIGIN}/docs) · [Pricing](${ORIGIN}/pricing) · [OpenAPI](${ORIGIN}/openapi.json)
+- [MCP server card](${ORIGIN}/.well-known/mcp/server-card.json) · [MCP discovery](${ORIGIN}/.well-known/mcp.json)
+- [Privacy](${ORIGIN}/privacy) · [Terms](${ORIGIN}/terms)
 
 ## Limits
 
-- 60 calls per minute per key. Failed upstream calls are refunded. Out of credits returns HTTP 402.
-- Stock quotes are delayed up to 15 minutes. property_lookup does not return owner, beds, baths, square feet, sale history or valuation.
+- 60 calls per minute per key. Failed upstream calls are refunded. Out of credits returns HTTP 402 and charges nothing.
+- Stock quotes are delayed up to 15 minutes and are not investment advice.
+
+## Get a key
+
+${KEY_CURL}
 `;
 }
 
@@ -819,6 +974,18 @@ function llmsFullTxt() {
   return `# ZapToll: full reference for AI agents
 
 > Pay-per-call MCP server and REST API. Operated by ${OPERATOR}. Support: ${SUPPORT}. 1 credit = $0.001. Index: ${ORIGIN}/llms.txt
+
+## Get a free key (do this first)
+
+${KEY_CURL}
+
+## Capabilities
+
+| MCP tool | What it does | Input | Price | Measured time |
+| --- | --- | --- | --- | --- |
+${capabilityLines()}
+
+Sample outputs: ${ORIGIN}/capabilities
 
 ## Quickstart
 
@@ -854,11 +1021,11 @@ Starter grant: 5,000 credits ($5) per key. Top up with a card or USDC at ${ORIGI
 
 ${blocks}
 
-## Typical chains
+## Daily workflows and cost per run
 
-- Stock research: stock_quote, then records_entity, then web_search. About 23 credits. Guide: ${ORIGIN}/stock-research-agent
-- Property due diligence: property_lookup, then web_search. About 60 credits. Guide: ${ORIGIN}/property-due-diligence-agent
-- Read the web: web_search, then web_read. About 15 credits.
+${workflowLines()}
+
+Guides: ${ORIGIN}/guides
 
 ## Honest limits
 
@@ -870,7 +1037,7 @@ ${blocks}
 }
 
 function sitemapXml() {
-  const paths = ['/', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/guides', '/guides/stock-watchlist-agent-mcp', '/openapi.json', '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json'];
+  const paths = ['/', '/capabilities', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/guides', '/guides/stock-watchlist-agent-mcp', '/openapi.json', '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json'];
   const urls = paths.map((path) => `  <url><loc>${ORIGIN}${path}</loc><lastmod>2026-12-14</lastmod></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

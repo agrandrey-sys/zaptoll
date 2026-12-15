@@ -10,7 +10,8 @@ test('use-case pages render real samples and are in sitemap and llms.txt', () =>
     assert.ok(page, path);
     assert.match(page.body, /Real output, captured December 14, 2026/);
     assert.match(page.body, /Honest limits/);
-    assert.match(page.body, /Free to start/);
+    assert.match(page.body, /Get a free key/);
+    assert.match(page.body, /At a glance/);
     assert.ok(renderSite('/sitemap.xml').body.includes(path));
     assert.ok(renderSite('/llms.txt').body.includes(path));
   }
@@ -56,7 +57,7 @@ test('homepage headlines the free tier, has the demo and every client tab', () =
   assert.match(html, /\$5 free<\/strong> · about 500 searches · no card/);
   assert.match(html, /id="demo"/);
   assert.match(html, /How it works/);
-  assert.ok(html.indexOf('id="how"') < html.indexOf('id="demo"') && html.indexOf('id="demo"') < html.indexOf('id="connect"'));
+  assert.ok(html.indexOf('class="hero"') < html.indexOf('id="demo"') && html.indexOf('id="demo"') < html.indexOf('id="how"') && html.indexOf('id="how"') < html.indexOf('id="connect"'));
   for (const client of ['claude-code', 'claude-desktop', 'cursor', 'openai', 'generic']) assert.ok(html.includes('data-client="' + client + '"'), client);
   assert.ok(html.includes('/stock-research-agent') && html.includes('/property-due-diligence-agent'));
   const js = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
@@ -71,4 +72,46 @@ test('watchlist MCP guide renders, is in sitemap and llms.txt', () => {
   assert.ok(renderSite('/guides').body.includes('/guides/stock-watchlist-agent-mcp'));
   assert.ok(renderSite('/sitemap.xml').body.includes('/guides/stock-watchlist-agent-mcp'));
   assert.ok(renderSite('/llms.txt').body.includes('/guides/stock-watchlist-agent-mcp'));
+});
+
+import { TOOL_CARDS, WORKFLOWS } from '../src/catalog.js';
+import { PRICES } from '../src/prices.js';
+
+test('capabilities page lists every live tool with input, sample output and price', () => {
+  const body = renderSite('/capabilities').body;
+  for (const tool of MCP_TOOLS) assert.ok(body.includes('id="' + tool.name + '"'), tool.name);
+  assert.equal(TOOL_CARDS.length, MCP_TOOLS.length);
+  assert.match(body, /Sample output \(real, trimmed\)/);
+  assert.match(body, /id="compare"/);
+  assert.match(body, /curl -s -X POST https:\/\/zaptoll\.com\/v1\/keys/);
+  assert.ok(renderSite('/sitemap.xml').body.includes('/capabilities'));
+});
+
+test('homepage workflow prices match the price list', () => {
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  for (const w of WORKFLOWS) {
+    assert.ok(html.includes(w.name.replace(/'/g, '&#39;')) || html.includes(w.name), w.name);
+    assert.ok(html.includes('$' + (w.credits / 1000).toFixed(3) + '</strong> per run'), w.name + ' cost');
+  }
+  assert.equal(PRICES.stockQuote.credits, 3);
+  assert.match(html, /class="nav-cta" href="#connect">Get key/);
+  assert.match(html, /curl -s -X POST https:\/\/zaptoll\.com\/v1\/keys/);
+});
+
+test('llms.txt opens with the key command and the capability table', () => {
+  const body = renderSite('/llms.txt').body;
+  assert.ok(body.indexOf('curl -s -X POST https://zaptoll.com/v1/keys') < 800);
+  for (const tool of MCP_TOOLS) assert.ok(body.includes('| ' + tool.name + ' |'), tool.name);
+  assert.match(body, /Daily workflows/);
+  assert.match(renderSite('/llms-full.txt').body, /Daily workflows and cost per run/);
+  assert.match(renderSite('/docs').body, /ZapToll in one pass/);
+});
+
+test('every guide and tool page opens with At a glance and a key CTA', () => {
+  for (const path of ['/guides/stock-watchlist-agent-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/stock-quote-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/sec-filings-api-for-ai-agents']) {
+    const body = renderSite(path).body;
+    assert.match(body, /<caption>At a glance<\/caption>/, path);
+    assert.match(body, /v1\/keys/, path);
+  }
+  assert.match(renderSite('/property-due-diligence-agent').body, /Owner names, beds, baths, square feet, sale history, valuations/);
 });

@@ -35,6 +35,14 @@ On Glama you can browse the tools, check the quality score, and try the server i
 
 ## Try it free, then connect in a minute
 
+Get a key in one line (no account, no card, $5 of credits):
+
+```bash
+curl -s -X POST https://zaptoll.com/v1/keys
+```
+
+Every tool with input, a real sample output, price and measured time: [zaptoll.com/capabilities](https://zaptoll.com/capabilities). Daily agent workflows and their cost per run are on the same page.
+
 - **Live demo, no key:** the homepage [zaptoll.com/#demo](https://zaptoll.com/#demo) runs four real tools (stock quote, crypto price, web search, property check). Limits: 5 tries per visitor per day, plus a small daily cap for everyone. The same thing over HTTP: `POST https://zaptoll.com/v1/demo` with `{"tool":"stock_quote","arguments":{"tickers":"NVDA"}}`, and `GET /v1/demo/status` for tries left.
 - **Free key:** `POST https://zaptoll.com/v1/keys` returns a key with **$5 (5,000 credits, about 500 searches), no card, no signup**.
 - **Connect (copy and paste):**
