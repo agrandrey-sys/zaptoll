@@ -1,6 +1,6 @@
 # ZapToll
 
-**Pay-per-call web, web search, stock quotes, crypto prices and SEC filings for AI agents, over MCP.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 20 pay-per-call tools for stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -29,9 +29,20 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `page_screenshot` | 5 credits ($0.005) | Render a public page in a real browser and return a JPEG or PNG screenshot |
 | `pdf_extract` | 20 credits ($0.02) | Download a public PDF (up to 10 MB) and return its text as Markdown, by page, with metadata |
 | `property_lookup` | 50 credits ($0.05) | US address check: normalized address, coordinates, county and census tract, FEMA flood zone, census neighborhood home value / rent / income |
+| `crypto_quote` | 3 credits ($0.003) | Coinbase crypto quotes for up to 10 coins: price, bid, ask, 24h change, high, low, volume |
+| `company_financials` | 10 credits ($0.01) | SEC XBRL financials by year or quarter: revenue, net income, operating income, EPS, cash flow, free cash flow, assets, liabilities, equity, cash |
+| `sec_search` | 10 credits ($0.01) | Full-text search of SEC EDGAR filings since 2001, with form, date and document links |
+| `economic_indicator` | 3 credits ($0.003) | FRED series: fed funds, prime, Treasury yields, 10y-2y spread, mortgage rates (Freddie Mac), CPI, core CPI, PCE, unemployment, payrolls, jobless claims, GDP, housing starts, retail sales |
+| `fx_rate` | 3 credits ($0.003) | ECB reference exchange rates for about 30 currencies, latest or historical since 1999 |
+| `weather_forecast` | 3 credits ($0.003) | National Weather Service forecast and active alerts for a US address or coordinates |
+| `flood_zone` | 10 credits ($0.01) | FEMA flood zone, special flood hazard area, base flood elevation and plain-English meaning |
+| `fire_zone` | 10 credits ($0.01) | FEMA National Risk Index wildfire rating (all states) plus CAL FIRE Fire Hazard Severity Zone (2025 maps) in California |
+| `property_risk` | 20 credits ($0.02) | FEMA National Risk Index: overall risk and 18 hazard ratings for the census tract, plus flood zone and CAL FIRE zone |
+| `insurance_estimate` | 25 credits ($0.025) | Estimated homeowners, renters and flood insurance cost range (an estimate, never a quote) from NAIC state averages, FEMA hazards and real NFIP policy costs in the ZIP |
+| `area_demographics` | 10 credits ($0.01) | Census ACS figures for a ZIP, county or state: population, age, income, poverty, unemployment, education, home value, rent, vacancy |
 | `wallet_balance` | free | Read the credit balance of your key |
 
-1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
+All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
 
 ## Try it free, then connect in a minute
 

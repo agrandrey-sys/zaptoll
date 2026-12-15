@@ -77,7 +77,7 @@ async function acsTract(geo, fetchImpl, config) {
   };
 }
 
-async function femaFlood(lon, lat, fetchImpl) {
+export async function femaFlood(lon, lat, fetchImpl) {
   const url = 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28/query?geometry=' + lon + ',' + lat
     + '&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=FLD_ZONE,ZONE_SUBTY,SFHA_TF,STATIC_BFE,DFIRM_ID&returnGeometry=false&f=json';
   let data;

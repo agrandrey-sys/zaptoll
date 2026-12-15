@@ -9,6 +9,9 @@
 
 import readline from 'node:readline';
 import { MCP_TOOLS } from '../src/mcp-tools.js';
+import { DATA_TOOL_MAP } from '../src/data-tools.js';
+import { PRICES } from '../src/prices.js';
+import { VERSION } from '../src/version.js';
 
 const PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 const baseUrl = (process.env.ZAPTOLL_BASE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
@@ -108,6 +111,12 @@ async function callTool(name, args = {}) {
     const params = new URLSearchParams({ address: args.address });
     return { content: [{ type: 'text', text: JSON.stringify(await callApi('/v1/property/lookup?' + params), null, 2) }], isError: false };
   }
+  if (DATA_TOOL_MAP.has(name)) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(args || {})) if (v != null && v !== '') params.set(k, Array.isArray(v) ? v.join(',') : String(v));
+    const path = PRICES[DATA_TOOL_MAP.get(name).priceKey].path;
+    return { content: [{ type: 'text', text: JSON.stringify(await callApi(path + '?' + params), null, 2) }], isError: false };
+  }
   return toolError(`Unknown tool: ${name}`);
 }
 
@@ -128,7 +137,7 @@ async function handleMessage(message) {
     reply({
       protocolVersion: PROTOCOL_VERSIONS.has(requested) ? requested : '2024-11-05',
       capabilities: { tools: { listChanged: false } },
-      serverInfo: { name: 'zaptoll', version: '1.2.0' },
+      serverInfo: { name: 'zaptoll', version: VERSION },
     });
     return;
   }

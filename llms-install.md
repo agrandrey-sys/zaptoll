@@ -45,6 +45,17 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `page_screenshot`: 5 credits. Real-browser screenshot of a public page (JPEG or PNG).
 - `pdf_extract`: 20 credits. Public PDF (up to 10 MB) to Markdown text, by page.
 - `property_lookup`: 50 credits. US address check: geocode, county and census tract, FEMA flood zone, neighborhood home value, rent, and income.
+- `crypto_quote`: 3 credits. Coinbase price, bid, ask, 24h change and volume for up to 10 coins.
+- `company_financials`: 10 credits. SEC XBRL revenue, net income, EPS, cash flow and balance sheet by year or quarter.
+- `sec_search`: 10 credits. Full-text search of SEC filings since 2001.
+- `economic_indicator`: 3 credits. FRED rates, Treasury yields, mortgage rates, CPI, unemployment, payrolls, GDP.
+- `fx_rate`: 3 credits. ECB reference exchange rates, latest or historical.
+- `weather_forecast`: 3 credits. National Weather Service forecast and alerts (US).
+- `flood_zone`: 10 credits. FEMA flood zone and what it means.
+- `fire_zone`: 10 credits. FEMA wildfire risk plus CAL FIRE hazard zone in California.
+- `property_risk`: 20 credits. FEMA National Risk Index for 18 hazards plus flood zone.
+- `insurance_estimate`: 25 credits. Homeowners, renters and flood insurance cost range (an estimate, not a quote).
+- `area_demographics`: 10 credits. Census figures for a ZIP, county or state.
 - `wallet_balance`: free.
 
 Failed upstream calls are refunded. When credits run out the server answers 402 and charges nothing. Top up by card or with USDC on Solana: https://zaptoll.com/docs

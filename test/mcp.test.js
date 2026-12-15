@@ -72,7 +72,7 @@ test('MCP server lists tools and calls the API', async () => {
     mcp.notify('notifications/initialized');
     const listed = await mcp.request('tools/list', {});
     const names = listed.result.tools.map((tool) => tool.name).sort();
-    assert.deepEqual(names, ['market_pulse', 'page_screenshot', 'pdf_extract', 'property_lookup', 'records_entity', 'stock_quote', 'wallet_balance', 'web_read', 'web_search']);
+    assert.deepEqual(names, ['area_demographics', 'company_financials', 'crypto_quote', 'economic_indicator', 'fire_zone', 'flood_zone', 'fx_rate', 'insurance_estimate', 'market_pulse', 'page_screenshot', 'pdf_extract', 'property_lookup', 'property_risk', 'records_entity', 'sec_search', 'stock_quote', 'wallet_balance', 'weather_forecast', 'web_read', 'web_search']);
     for (const tool of listed.result.tools) {
       assert.equal(tool.annotations.readOnlyHint, true);
       assert.equal(tool.annotations.destructiveHint, false);

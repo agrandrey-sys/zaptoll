@@ -1,5 +1,27 @@
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument } from './prices.js';
 import { VERSION } from './version.js';
+import { DATA_TOOLS } from './data-tools.js';
+import { dataToolDefs } from './mcp-data-tools.js';
+
+function dataToolPaths() {
+  const defs = new Map(dataToolDefs({ priceLabel: (c) => c + ' credits', billed: {}, authNote: '', balanceNote: '' }).map((d) => [d.name, d]));
+  const out = {};
+  for (const tool of DATA_TOOLS) {
+    const price = PRICES[tool.priceKey];
+    const def = defs.get(tool.name);
+    const required = new Set(def.inputSchema.required || []);
+    out[price.path] = {
+      get: {
+        summary: def.title,
+        description: price.credits + ' credits ($' + creditsToUsd(price.credits) + '). ' + price.summary + ' MCP tool: ' + tool.name + '.',
+        security: [{ bearer: [] }],
+        parameters: Object.entries(def.inputSchema.properties).map(([name, schema]) => ({ name, in: 'query', required: required.has(name), schema: { type: schema.type, examples: schema.examples }, description: schema.description })),
+        responses: { '200': { description: 'Result, credits charged, and remaining balance' }, '400': { description: 'Invalid input (not charged)' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No match or no coverage (not charged)' }, '502': { description: 'Upstream failed (refunded)' } },
+      },
+    };
+  }
+  return out;
+}
 
 export function buildOpenAPI(starterCredits) {
   const pricing = pricingDocument(starterCredits);
@@ -9,7 +31,7 @@ export function buildOpenAPI(starterCredits) {
       title: 'ZapToll',
       version: VERSION,
       summary: 'Pay-per-call MCP and REST tools for AI agents.',
-      description: 'One API key, one credit balance. 1 credit = $0.001. No monthly minimum. Web reading, crypto prices, and SEC filings. MCP lives at POST /mcp.',
+      description: 'One API key, one credit balance. 1 credit = $0.001. No monthly minimum. Data tools for finance and real estate agents: markets, SEC financials and filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics, and the web. MCP lives at POST /mcp.',
       contact: { name: 'ZapToll support', email: 'support@zaptoll.com', url: 'https://zaptoll.com/docs' },
       termsOfService: 'https://zaptoll.com/terms',
     },
@@ -126,6 +148,7 @@ export function buildOpenAPI(starterCredits) {
           responses: { '200': { description: 'Text, credits charged, and remaining balance' }, '402': { description: 'Insufficient credits' }, '413': { description: 'Larger than 10 MB (refunded)' }, '415': { description: 'Not a PDF (refunded)' }, '422': { description: 'Unreadable PDF (refunded)' } },
         },
       },
+      ...dataToolPaths(),
       '/v1/property/lookup': {
         get: {
           summary: 'US property address check',

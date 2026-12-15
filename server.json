@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.zaptoll/mcp",
+  "title": "ZapToll",
+  "description": "20 pay-per-call data tools for finance and real estate agents: SEC, rates, flood, fire, insurance.",
+  "websiteUrl": "https://zaptoll.com",
+  "version": "1.3.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://zaptoll.com/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer token: your ZapToll API key (format: Bearer <key>). Every new key starts with $5 in free credits, no card required.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@ import { parseSearchArgs, webSearch } from './search.js';
 import { parseTickers, stockQuotes } from './quotes.js';
 import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
 import { parsePropertyArgs, propertyLookup } from './property.js';
+import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
 import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
@@ -429,6 +430,16 @@ async function handleMcp(request, ctx) {
           method: 'GET',
           hash: await fingerprintHash(query),
         }, () => propertyLookup(query, ctx.deps.fetchImpl, ctx.config));
+      } else if (DATA_TOOL_MAP.has(name)) {
+        const tool = DATA_TOOL_MAP.get(name);
+        const query = tool.parse(args);
+        const price = PRICES[tool.priceKey];
+        result = await metered(callCtx, {
+          credits: price.credits,
+          endpoint: price.path,
+          method: 'GET',
+          hash: await fingerprintHash({ tool: name, ...query }),
+        }, () => tool.run(query, { fetchImpl: ctx.deps.fetchImpl, config: ctx.config, providers: ctx.providers, retryDelayMs: ctx.deps.retryDelayMs }));
       } else {
         return mcpResult(id, { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true }, stream);
       }
@@ -481,7 +492,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
     billing,
     providers,
     env,
-    deps: { fetchImpl, resolveImpl, userAgent: 'ZapTollBot/1.0', screenshotImpl: deps.screenshotImpl, toMarkdownImpl: deps.toMarkdownImpl },
+    deps: { fetchImpl, resolveImpl, userAgent: 'ZapTollBot/1.0', screenshotImpl: deps.screenshotImpl, toMarkdownImpl: deps.toMarkdownImpl, retryDelayMs: deps.retryDelayMs },
   };
 
   try {
@@ -767,6 +778,22 @@ export async function handleRequest(request, env = {}, deps = {}) {
         method: 'GET',
         hash: await fingerprintHash(query),
       }, () => propertyLookup(query, fetchImpl, config));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    const dataTool = request.method === 'GET' ? DATA_TOOLS.find((t) => PRICES[t.priceKey].path === url.pathname) : null;
+    if (dataTool) {
+      const key = await requireKey(request, billing, config);
+      const args = Object.fromEntries(url.searchParams.entries());
+      const query = dataTool.parse(args);
+      const price = PRICES[dataTool.priceKey];
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: price.credits,
+        endpoint: price.path,
+        method: 'GET',
+        hash: await fingerprintHash({ tool: dataTool.name, ...query }),
+      }, () => dataTool.run(query, { fetchImpl, config, providers, retryDelayMs: deps.retryDelayMs }));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/stocks/quote') {

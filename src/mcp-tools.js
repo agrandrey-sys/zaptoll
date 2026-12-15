@@ -1,4 +1,5 @@
 import { creditsToUsd, PRICES } from './prices.js';
+import { DATA_TOOL_EXAMPLES, dataToolDefs } from './mcp-data-tools.js';
 
 /**
  * MCP tool definitions scored by Glama TDQS (https://tdqs.dev/spec):
@@ -635,10 +636,11 @@ const RAW_TOOLS = [
       required: ['query', 'matched_address', 'address', 'location', 'geography', 'flood', 'neighborhood', 'attribution', 'sources', 'warnings', 'as_of', 'credits_charged', 'balance_credits', 'balance_usd', 'latency_ms', 'request_id'],
     },
   },
+  ...dataToolDefs({ priceLabel, billed, authNote, balanceNote }),
   {
     name: 'wallet_balance',
     title: 'Read this key’s credit balance',
-    description: `Read the prepaid credit balance for the Bearer API key on this connection. Price: 0 credits. The balance does not change. Use it before web_read (${PRICES.webRead.credits} credits), web_search (${PRICES.webSearch.credits} credits), stock_quote (${PRICES.stockQuote.credits} credits), market_pulse (${PRICES.market.credits} credits), records_entity (${PRICES.records.credits} credits), page_screenshot (${PRICES.pageScreenshot.credits} credits), pdf_extract (${PRICES.pdfExtract.credits} credits), or property_lookup (${PRICES.propertyLookup.credits} credits) when you need to know whether the key can pay. Do not use it to fetch a page, a crypto price, or an SEC filing. It reads only this ZapToll key, not the public web. ${authNote} The JSON result matches outputSchema.`,
+    description: `Read the prepaid credit balance for the Bearer API key on this connection. Price: 0 credits. The balance does not change. Use it before web_read (${PRICES.webRead.credits} credits), web_search (${PRICES.webSearch.credits} credits), stock_quote (${PRICES.stockQuote.credits} credits), market_pulse (${PRICES.market.credits} credits), records_entity (${PRICES.records.credits} credits), page_screenshot (${PRICES.pageScreenshot.credits} credits), pdf_extract (${PRICES.pdfExtract.credits} credits), property_lookup (${PRICES.propertyLookup.credits} credits), or any other priced tool when you need to know whether the key can pay. Do not use it to fetch a page, a crypto price, or an SEC filing. It reads only this ZapToll key, not the public web. ${authNote} The JSON result matches outputSchema.`,
     annotations: {
       readOnlyHint: true,
       destructiveHint: false,
@@ -685,6 +687,7 @@ export const TOOL_EXAMPLES = {
   page_screenshot: { arguments: { url: 'https://example.com', full_page: false }, note: 'Returns an image. Use web_read instead when you only need the text.' },
   pdf_extract: { arguments: { url: 'https://www.sec.gov/files/formd.pdf', max_chars: 5000 }, note: 'Returns text split by page. Public PDFs up to 10 MB.' },
   property_lookup: { arguments: { address: '233 S Wacker Dr, Chicago, IL 60606' }, note: 'Returns the verified address, FEMA flood zone and census-tract neighborhood figures. Not owner or sale data.' },
+  ...DATA_TOOL_EXAMPLES,
   wallet_balance: { arguments: {}, note: 'Free. Returns the credit balance for the key on this connection.' },
 };
 

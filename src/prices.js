@@ -60,6 +60,17 @@ export const PRICES = {
     credits: 50,
     summary: 'US address check: normalized address, coordinates, county and census tract, FEMA flood zone, and neighborhood home value, rent, and income.',
   },
+  cryptoQuote: { id: 'crypto.quote', method: 'GET', path: '/v1/crypto/quote', credits: 3, summary: 'Crypto quotes from Coinbase: price, bid, ask, 24h change, high, low and volume for up to 10 coins.' },
+  companyFinancials: { id: 'sec.financials', method: 'GET', path: '/v1/sec/financials', credits: 10, summary: 'Company financials from SEC XBRL: revenue, net income, EPS, cash flow, assets, liabilities and equity by year or quarter.' },
+  secSearch: { id: 'sec.search', method: 'GET', path: '/v1/sec/search', credits: 10, summary: 'Full-text search of SEC EDGAR filings since 2001, with form, date and document links.' },
+  economicIndicator: { id: 'economy.indicator', method: 'GET', path: '/v1/economy/indicator', credits: 3, summary: 'US economic data from FRED: rates, Treasury yields, mortgage rates, CPI inflation, unemployment, payrolls, GDP and more.' },
+  fxRate: { id: 'fx.rate', method: 'GET', path: '/v1/fx/rate', credits: 3, summary: 'Currency exchange rates (European Central Bank reference rates), latest or historical since 1999.' },
+  weatherForecast: { id: 'weather.forecast', method: 'GET', path: '/v1/weather/forecast', credits: 3, summary: 'US weather forecast and active alerts from the National Weather Service for an address or coordinates.' },
+  floodZone: { id: 'property.flood_zone', method: 'GET', path: '/v1/property/flood-zone', credits: 10, summary: 'FEMA flood zone for a US address or coordinates, with what the zone means for insurance.' },
+  fireZone: { id: 'property.fire_zone', method: 'GET', path: '/v1/property/fire-zone', credits: 10, summary: 'Wildfire risk for a US address: FEMA National Risk Index wildfire rating, plus the CAL FIRE hazard zone in California.' },
+  propertyRisk: { id: 'property.risk', method: 'GET', path: '/v1/property/risk', credits: 20, summary: 'All-hazard risk for a US address: FEMA National Risk Index ratings for 18 hazards, flood zone, and CAL FIRE zone in California.' },
+  insuranceEstimate: { id: 'property.insurance_estimate', method: 'GET', path: '/v1/property/insurance-estimate', credits: 25, summary: 'Estimated homeowners, renters and flood insurance cost range for a US address (an estimate, not a quote).' },
+  areaDemographics: { id: 'area.demographics', method: 'GET', path: '/v1/area/demographics', credits: 10, summary: 'Census demographics for a ZIP code, county or state: population, income, poverty, unemployment, education, home values and rents.' },
 };
 
 export const MAX_GRANT_CREDITS = 10_000_000;

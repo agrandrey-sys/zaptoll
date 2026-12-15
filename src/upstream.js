@@ -15,6 +15,14 @@ export const UPSTREAM_HOSTS = new Set([
   'geocoding.geo.census.gov',
   'api.census.gov',
   'hazards.fema.gov',
+  // Data tools added in 1.3.0 (all free public sources).
+  'efts.sec.gov',
+  'fred.stlouisfed.org',
+  'api.frankfurter.dev',
+  'api.weather.gov',
+  'services.arcgis.com',
+  'services1.arcgis.com',
+  'www.fema.gov',
 ]);
 
 export async function fetchJson(url, fetchImpl, { headers = {}, timeoutMs = 12000, method = 'GET', body } = {}) {

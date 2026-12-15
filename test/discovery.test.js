@@ -35,7 +35,7 @@ async function workerCall(pathname, { method = 'GET' } = {}) {
 }
 
 test('MCP tool definitions carry titles, annotations, and full schemas', () => {
-  assert.deepEqual(MCP_TOOLS.map((tool) => tool.name).sort(), ['market_pulse', 'page_screenshot', 'pdf_extract', 'property_lookup', 'records_entity', 'stock_quote', 'wallet_balance', 'web_read', 'web_search']);
+  assert.deepEqual(MCP_TOOLS.map((tool) => tool.name).sort(), ['area_demographics', 'company_financials', 'crypto_quote', 'economic_indicator', 'fire_zone', 'flood_zone', 'fx_rate', 'insurance_estimate', 'market_pulse', 'page_screenshot', 'pdf_extract', 'property_lookup', 'property_risk', 'records_entity', 'sec_search', 'stock_quote', 'wallet_balance', 'weather_forecast', 'web_read', 'web_search']);
   for (const tool of MCP_TOOLS) {
     assert.notEqual(tool.title, tool.name);
     assert.ok(tool.title.length > tool.name.length);

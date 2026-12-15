@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZapToll: one key, live data for your AI agent (stocks, crypto, web, PDFs, SEC, property)</title>
-  <meta name="description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
+  <title>ZapToll: one key, live data for finance and real estate AI agents (stocks, SEC, rates, flood, fire, insurance, web)</title>
+  <meta name="description" content="20 live data tools for AI agents: stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
   <link rel="canonical" href="https://zaptoll.com/">
   <meta property="og:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
-  <meta property="og:description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
+  <meta property="og:description" content="20 live data tools for AI agents: stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
   <meta property="og:url" content="https://zaptoll.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="ZapToll">
   <meta property="og:image" content="https://zaptoll.com/icon.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="ZapToll: live stock, crypto, web and property data for AI assistants">
-  <meta name="twitter:description" content="Live stock, crypto, web and property data for AI assistants like Claude, Cursor and ChatGPT. Pay a fraction of a cent per question. $5 free, no sign-up, no card.">
+  <meta name="twitter:description" content="20 live data tools for AI agents: stocks, crypto, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, demographics, weather and the web. A fraction of a cent per call. $5 free, no sign-up, no card.">
   <meta name="twitter:image" content="https://zaptoll.com/icon.png">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -26,7 +26,7 @@
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Web",
       "url": "https://zaptoll.com/",
-      "description": "Pay-per-call MCP server for public web pages, web search, delayed US stock quotes, live crypto prices, and SEC filings. Prepaid credits, no monthly minimum.",
+      "description": "Pay-per-call MCP server with 20 data tools for finance and real estate agents: stock and crypto quotes, SEC financials and full-text search, economic indicators, FX, weather, flood and fire zones, all-hazard risk, insurance estimates, demographics, web search, pages, PDFs and screenshots. Prepaid credits, no monthly minimum.",
       "image": "https://zaptoll.com/icon.png",
       "offers": {
         "@type": "Offer",
@@ -66,9 +66,9 @@
 
   <main id="top">
     <section class="hero">
-      <p class="eyebrow">For AI agents and the people who build them</p>
+      <p class="eyebrow">The data toolbox for finance and real estate AI agents</p>
       <h1>One key. Live data for your AI agent.</h1>
-      <p class="hero-sentence">Stock and crypto prices, web search, web pages, PDFs, screenshots, SEC filings and US property checks, for AI assistants and the agents you build. A fraction of a cent per lookup. No sign-up.</p>
+      <p class="hero-sentence">Stock and crypto prices, company financials, SEC filings, rates and inflation, flood and fire zones, insurance estimates, neighborhood numbers, weather and the web, for AI assistants and the agents you build. A fraction of a cent per lookup. No sign-up.</p>
       <p class="lede">For developers building agents, and for anyone who wants Claude, Cursor or ChatGPT to answer from today's data instead of last year's.</p>
       <p class="badge"><strong>$5 free</strong> · about 500 searches · no card</p>
       <div class="hero-actions">
@@ -77,10 +77,10 @@
       </div>
       <p class="devline"><span>For developers, one line gets your agent a key:</span> <code>curl -s -X POST https://zaptoll.com/v1/keys</code></p>
       <ul class="proof">
-        <li><strong>9</strong> live tools</li>
+        <li><strong>20</strong> live tools</li>
         <li><strong>1</strong> key and one balance</li>
         <li>from <strong>$0.003</strong> a call</li>
-        <li><strong>0.3–2.5 s</strong> per call in our tests</li>
+        <li>most calls <strong>under 2.5 s</strong> in our tests</li>
       </ul>
       <p id="sandbox-banner" class="banner" hidden>Sandbox top-ups are on. Turn <code>ZAPTOLL_SANDBOX_TOPUP</code> off before this server takes real traffic.</p>
     </section>
@@ -184,6 +184,13 @@
           <p><a href="/property-due-diligence-agent">How to build it</a></p>
         </article>
         <article class="wf">
+          <h3>Real estate deal screen</h3>
+          <p>For each address: all-hazard risk, an insurance cost range, the area's income and rents, and today's 30-year mortgage rate.</p>
+          <p class="wf-tools"><code>property_risk</code> <code>insurance_estimate</code> <code>area_demographics</code> <code>economic_indicator</code></p>
+          <p class="wf-cost"><strong>$0.058</strong> per run · per address</p>
+          <p><a href="/property-due-diligence-agent">How to build it</a></p>
+        </article>
+        <article class="wf">
           <h3>Research with sources</h3>
           <p>Search, read the two best pages, read the PDF report, and take one screenshot as proof.</p>
           <p class="wf-tools"><code>web_search</code> <code>web_read</code> <code>pdf_extract</code> <code>page_screenshot</code></p>
@@ -195,7 +202,7 @@
 
     <section id="capabilities" class="section">
       <div class="section-head">
-        <h2>Nine tools, one key</h2>
+        <h2>Twenty tools, one key</h2>
         <p>Each has a menu card with what to send, a real sample answer and the price. <a href="/capabilities">See all capabilities</a>.</p>
       </div>
       <div class="cap-tiles">
@@ -207,9 +214,20 @@
         <a class="cap-tile" href="/capabilities#page_screenshot"><strong>Page screenshot</strong><span>$0.005</span><em>A real-browser picture</em></a>
         <a class="cap-tile" href="/capabilities#records_entity"><strong>SEC records</strong><span>$0.010</span><em>Filings and company profile</em></a>
         <a class="cap-tile" href="/capabilities#property_lookup"><strong>US property check</strong><span>$0.050</span><em>Flood zone and neighborhood</em></a>
+        <a class="cap-tile" href="/capabilities#crypto_quote"><strong>Crypto quotes</strong><span>$0.003</span><em>Price, bid, ask, 24h range</em></a>
+        <a class="cap-tile" href="/capabilities#company_financials"><strong>Company financials</strong><span>$0.010</span><em>Revenue, profit, cash flow from SEC</em></a>
+        <a class="cap-tile" href="/capabilities#sec_search"><strong>Search SEC filings</strong><span>$0.010</span><em>Full text since 2001</em></a>
+        <a class="cap-tile" href="/capabilities#economic_indicator"><strong>Economic indicators</strong><span>$0.003</span><em>Rates, CPI, jobs, GDP</em></a>
+        <a class="cap-tile" href="/capabilities#fx_rate"><strong>Exchange rates</strong><span>$0.003</span><em>About 30 currencies</em></a>
+        <a class="cap-tile" href="/capabilities#weather_forecast"><strong>Weather forecast</strong><span>$0.003</span><em>US forecast and alerts</em></a>
+        <a class="cap-tile" href="/capabilities#flood_zone"><strong>Flood zone</strong><span>$0.010</span><em>FEMA zone and what it means</em></a>
+        <a class="cap-tile" href="/capabilities#fire_zone"><strong>Fire zone</strong><span>$0.010</span><em>Wildfire risk, CAL FIRE zones</em></a>
+        <a class="cap-tile" href="/capabilities#property_risk"><strong>All-hazard risk</strong><span>$0.020</span><em>18 FEMA hazards</em></a>
+        <a class="cap-tile" href="/capabilities#insurance_estimate"><strong>Insurance estimate</strong><span>$0.025</span><em>A range, never a quote</em></a>
+        <a class="cap-tile" href="/capabilities#area_demographics"><strong>Area demographics</strong><span>$0.010</span><em>ZIP, county or state</em></a>
         <a class="cap-tile" href="/capabilities#wallet_balance"><strong>Balance check</strong><span>free</span><em>What your key has left</em></a>
       </div>
-      <p class="hint">Why one key: the search APIs we compared (Tavily, Exa, You.com, Keenable) focus on web search and page content. ZapToll puts markets, filings, property, PDFs, screenshots and the web behind one key and one balance. For high-volume web search alone, some search APIs cost less per search. <a href="/capabilities#compare">See the honest comparison</a>.</p>
+      <p class="hint">Why one key: the search APIs we compared (Tavily, Exa, You.com, Keenable) focus on web search and page content. ZapToll puts markets, company financials, filings, economic data, property risk, insurance estimates, PDFs, screenshots and the web behind one key and one balance. For high-volume web search alone, some search APIs cost less per search. <a href="/capabilities#compare">See the honest comparison</a>.</p>
     </section>
 
     
@@ -344,6 +362,72 @@
           <p class="amount"><span>50</span> credits</p>
           <p class="usd-line">$0.050</p>
           <p>US address check: normalized address, coordinates, county and census tract, FEMA flood zone, and neighborhood home value, rent, and income.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/crypto/quote</p>
+          <p class="amount"><span>3</span> credits</p>
+          <p class="usd-line">$0.003</p>
+          <p>Crypto quotes from Coinbase: price, bid, ask, 24h change, high, low and volume for up to 10 coins.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/sec/financials</p>
+          <p class="amount"><span>10</span> credits</p>
+          <p class="usd-line">$0.010</p>
+          <p>Company financials from SEC XBRL: revenue, net income, EPS, cash flow, assets, liabilities and equity by year or quarter.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/sec/search</p>
+          <p class="amount"><span>10</span> credits</p>
+          <p class="usd-line">$0.010</p>
+          <p>Full-text search of SEC EDGAR filings since 2001, with form, date and document links.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/economy/indicator</p>
+          <p class="amount"><span>3</span> credits</p>
+          <p class="usd-line">$0.003</p>
+          <p>US economic data from FRED: rates, Treasury yields, mortgage rates, CPI inflation, unemployment, payrolls, GDP and more.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/fx/rate</p>
+          <p class="amount"><span>3</span> credits</p>
+          <p class="usd-line">$0.003</p>
+          <p>Currency exchange rates (European Central Bank reference rates), latest or historical since 1999.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/weather/forecast</p>
+          <p class="amount"><span>3</span> credits</p>
+          <p class="usd-line">$0.003</p>
+          <p>US weather forecast and active alerts from the National Weather Service for an address or coordinates.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/property/flood-zone</p>
+          <p class="amount"><span>10</span> credits</p>
+          <p class="usd-line">$0.010</p>
+          <p>FEMA flood zone for a US address or coordinates, with what the zone means for insurance.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/property/fire-zone</p>
+          <p class="amount"><span>10</span> credits</p>
+          <p class="usd-line">$0.010</p>
+          <p>Wildfire risk for a US address: FEMA National Risk Index wildfire rating, plus the CAL FIRE hazard zone in California.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/property/risk</p>
+          <p class="amount"><span>20</span> credits</p>
+          <p class="usd-line">$0.020</p>
+          <p>All-hazard risk for a US address: FEMA National Risk Index ratings for 18 hazards, flood zone, and CAL FIRE zone in California.</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/property/insurance-estimate</p>
+          <p class="amount"><span>25</span> credits</p>
+          <p class="usd-line">$0.025</p>
+          <p>Estimated homeowners, renters and flood insurance cost range for a US address (an estimate, not a quote).</p>
+        </article>
+        <article>
+          <p class="tool">GET /v1/area/demographics</p>
+          <p class="amount"><span>10</span> credits</p>
+          <p class="usd-line">$0.010</p>
+          <p>Census demographics for a ZIP code, county or state: population, income, poverty, unemployment, education, home values and rents.</p>
         </article>
       </div>
     </section>

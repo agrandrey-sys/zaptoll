@@ -115,3 +115,28 @@ test('every guide and tool page opens with At a glance and a key CTA', () => {
   }
   assert.match(renderSite('/property-due-diligence-agent').body, /Owner names, beds, baths, square feet, sale history, valuations/);
 });
+
+test('site surfaces show every tool and the right tool count', async () => {
+  const { buildOpenAPI } = await import('../src/openapi.js');
+  const { PRICES } = await import('../src/prices.js');
+  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<li><strong>20<\/strong> live tools<\/li>/);
+  assert.match(html, /Twenty tools, one key/);
+  assert.equal(MCP_TOOLS.length, 20);
+  for (const tool of MCP_TOOLS) assert.ok(html.includes('/capabilities#' + tool.name), 'tile ' + tool.name);
+  const pricing = renderSite('/pricing').body;
+  const spec = buildOpenAPI(5000);
+  for (const price of Object.values(PRICES)) {
+    assert.ok(pricing.includes(price.path), 'pricing ' + price.path);
+    assert.ok(html.includes(price.path), 'homepage ' + price.path);
+    assert.ok(spec.paths[price.path], 'openapi ' + price.path);
+  }
+  const card = JSON.parse(renderSite('/.well-known/mcp/server-card.json').body);
+  assert.equal(card.tools.length, 20);
+  assert.match(card.description, /insurance estimates/);
+  const docs = renderSite('/docs').body;
+  for (const tool of MCP_TOOLS) assert.ok(docs.includes(tool.name), 'docs ' + tool.name);
+  for (const path of ['/capabilities', '/docs', '/llms.txt', '/llms-full.txt', '/guides']) assert.doesNotMatch(renderSite(path).body, /\bnine (live )?tools\b/i, path);
+  assert.match(renderSite('/llms-full.txt').body, /insurance_estimate is an estimate/);
+  assert.match(renderSite('/property-due-diligence-agent').body, /Go deeper: hazards, insurance and the market/);
+});
