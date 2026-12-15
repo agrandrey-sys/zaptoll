@@ -1,6 +1,6 @@
 # ZapToll
 
-**The data toolbox for finance and real estate AI agents, over MCP and REST: 20 pay-per-call tools for stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 25 pay-per-call tools for insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -40,9 +40,14 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `property_risk` | 20 credits ($0.02) | FEMA National Risk Index: overall risk and 18 hazard ratings for the census tract, plus flood zone and CAL FIRE zone |
 | `insurance_estimate` | 25 credits ($0.025) | Estimated homeowners, renters and flood insurance cost range (an estimate, never a quote) from NAIC state averages, FEMA hazards and real NFIP policy costs in the ZIP |
 | `area_demographics` | 10 credits ($0.01) | Census ACS figures for a ZIP, county or state: population, age, income, poverty, unemployment, education, home value, rent, vacancy |
+| `insider_trades` | 10 credits ($0.01) | Insider buys and sells from SEC Form 4 filings, for one ticker or market-wide (buys_only for open-market purchases): who, role, shares, price, value, 10b5-1 flag |
+| `earnings_calendar` | 5 credits ($0.005) | Past earnings release dates (SEC 8-K Item 2.02) and an estimated next earnings date for up to 5 tickers |
+| `building_permits` | 5 credits ($0.005) | New housing units permitted by county, metro or city (Census Building Permits Survey): latest month, year to date, change from last year |
+| `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
+| `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
 | `wallet_balance` | free | Read the credit balance of your key |
 
-All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
+All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, FHFA, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
 
 ## Try it free, then connect in a minute
 

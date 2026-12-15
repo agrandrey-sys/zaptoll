@@ -71,6 +71,11 @@ export const PRICES = {
   propertyRisk: { id: 'property.risk', method: 'GET', path: '/v1/property/risk', credits: 20, summary: 'All-hazard risk for a US address: FEMA National Risk Index ratings for 18 hazards, flood zone, and CAL FIRE zone in California.' },
   insuranceEstimate: { id: 'property.insurance_estimate', method: 'GET', path: '/v1/property/insurance-estimate', credits: 25, summary: 'Estimated homeowners, renters and flood insurance cost range for a US address (an estimate, not a quote).' },
   areaDemographics: { id: 'area.demographics', method: 'GET', path: '/v1/area/demographics', credits: 10, summary: 'Census demographics for a ZIP code, county or state: population, income, poverty, unemployment, education, home values and rents.' },
+  insiderTrades: { id: 'sec.insider_trades', method: 'GET', path: '/v1/sec/insider-trades', credits: 10, summary: 'Recent insider buys and sells from SEC Form 4 filings, for one ticker or the whole market, with who traded, shares, price and value.' },
+  earningsCalendar: { id: 'sec.earnings_calendar', method: 'GET', path: '/v1/sec/earnings-calendar', credits: 5, summary: 'Past earnings release dates from SEC 8-K filings and an estimated next earnings date for up to 5 tickers.' },
+  buildingPermits: { id: 'housing.building_permits', method: 'GET', path: '/v1/housing/building-permits', credits: 5, summary: 'New housing units permitted in a county, metro or city: latest month, year to date and change from a year ago (Census Building Permits Survey).' },
+  zipHousingTrends: { id: 'housing.zip_trends', method: 'GET', path: '/v1/housing/zip-trends', credits: 5, summary: 'Home price index changes (FHFA) and 5- and 10-year home value and rent trends (Census) for a ZIP code.' },
+  pageRead: { id: 'web.page', method: 'GET', path: '/v1/web/page', credits: 2, summary: 'Cheapest page reader: clean text and Markdown from a public URL, obeying robots.txt.' },
 };
 
 export const MAX_GRANT_CREDITS = 10_000_000;

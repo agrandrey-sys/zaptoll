@@ -108,7 +108,7 @@ test('llms.txt opens with the key command and the capability table', () => {
 });
 
 test('every guide and tool page opens with At a glance and a key CTA', () => {
-  for (const path of ['/guides/stock-watchlist-agent-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/stock-quote-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/sec-filings-api-for-ai-agents']) {
+  for (const path of ['/guides/stock-watchlist-agent-mcp', '/guides/insider-trade-alerts-agent', '/stock-research-agent', '/property-due-diligence-agent', '/stock-quote-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/sec-filings-api-for-ai-agents']) {
     const body = renderSite(path).body;
     assert.match(body, /<caption>At a glance<\/caption>/, path);
     assert.match(body, /v1\/keys/, path);
@@ -120,9 +120,9 @@ test('site surfaces show every tool and the right tool count', async () => {
   const { buildOpenAPI } = await import('../src/openapi.js');
   const { PRICES } = await import('../src/prices.js');
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<li><strong>20<\/strong> live tools<\/li>/);
-  assert.match(html, /Twenty tools, one key/);
-  assert.equal(MCP_TOOLS.length, 20);
+  assert.match(html, /<li><strong>25<\/strong> live tools<\/li>/);
+  assert.match(html, /Twenty-five tools, one key/);
+  assert.equal(MCP_TOOLS.length, 25);
   for (const tool of MCP_TOOLS) assert.ok(html.includes('/capabilities#' + tool.name), 'tile ' + tool.name);
   const pricing = renderSite('/pricing').body;
   const spec = buildOpenAPI(5000);
@@ -132,7 +132,7 @@ test('site surfaces show every tool and the right tool count', async () => {
     assert.ok(spec.paths[price.path], 'openapi ' + price.path);
   }
   const card = JSON.parse(renderSite('/.well-known/mcp/server-card.json').body);
-  assert.equal(card.tools.length, 20);
+  assert.equal(card.tools.length, 25);
   assert.match(card.description, /insurance estimates/);
   const docs = renderSite('/docs').body;
   for (const tool of MCP_TOOLS) assert.ok(docs.includes(tool.name), 'docs ' + tool.name);

@@ -439,7 +439,7 @@ async function handleMcp(request, ctx) {
           endpoint: price.path,
           method: 'GET',
           hash: await fingerprintHash({ tool: name, ...query }),
-        }, () => tool.run(query, { fetchImpl: ctx.deps.fetchImpl, config: ctx.config, providers: ctx.providers, retryDelayMs: ctx.deps.retryDelayMs }));
+        }, () => tool.run(query, { fetchImpl: ctx.deps.fetchImpl, resolveImpl: ctx.deps.resolveImpl, config: ctx.config, providers: ctx.providers, retryDelayMs: ctx.deps.retryDelayMs }));
       } else {
         return mcpResult(id, { content: [{ type: 'text', text: `Unknown tool: ${name}` }], isError: true }, stream);
       }
@@ -793,7 +793,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         endpoint: price.path,
         method: 'GET',
         hash: await fingerprintHash({ tool: dataTool.name, ...query }),
-      }, () => dataTool.run(query, { fetchImpl, config, providers, retryDelayMs: deps.retryDelayMs }));
+      }, () => dataTool.run(query, { fetchImpl, resolveImpl, config, providers, retryDelayMs: deps.retryDelayMs }));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/stocks/quote') {

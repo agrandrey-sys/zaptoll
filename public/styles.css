@@ -353,3 +353,6 @@ table.glance td { white-space: normal; }
 .cap-meta dd { margin: 0; word-break: break-word; }
 .cap-label { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
 .cap-card pre.snippet { max-height: 260px; font-size: 12px; }
+
+.cap-hot { border: 1px solid var(--lime); border-radius: 12px; padding: 4px 16px; margin: 18px 0; background: rgba(226, 240, 138, 0.07); }
+.cap-tile.cap-hot-tile { border-color: var(--lime); background: rgba(226, 240, 138, 0.09); }

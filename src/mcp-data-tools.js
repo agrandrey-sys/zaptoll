@@ -146,10 +146,64 @@ export function dataToolDefs({ priceLabel, billed, authNote, balanceNote }) {
       output: { area: O('scope, name, and the code sent.', [{ scope: 'zip_code_tabulation_area', name: 'ZCTA5 95603', zip: '95603' }]), people: O('population, median_age, households, bachelors_or_higher_pct.', [{ population: 28432 }]), income: O('median_household_income_usd, per_capita_income_usd, poverty_rate_pct, unemployment_rate_pct.', [{ median_household_income_usd: 85357 }]), housing: O('median_home_value_usd, median_gross_rent_usd, median_year_built, housing_units, owner_occupied_pct, vacancy_pct.', [{ median_home_value_usd: 640000 }]), survey: S('string', 'ACS vintage.', ['American Community Survey 2024 5-year estimates']), attribution: S('string', 'Required Census attribution.', ['This product uses the Census Bureau Data API but is not endorsed or certified by the Census Bureau.']), source: S('string', 'Data source.', ['US Census Bureau ACS 5-year']) },
       requiredOut: ['area', 'people', 'income', 'housing', 'survey', 'attribution'],
     }),
+    def({
+      name: 'insider_trades', title: 'Get insider buys and sells (SEC Form 4)', key: 'insiderTrades',
+      text: 'Recent insider trades from SEC Form 4 filings: who traded (name and role, such as CEO or director), the date, open-market buy or sale or award, shares, price, dollar value, shares owned after, and whether the trade was under a 10b5-1 plan. Send ticker for one company, or leave it out for the newest Form 4 filings across the whole market. Set buys_only true to keep only open-market purchases, the signal most traders watch. Do not use it for the company filing list (records_entity), financial statements (company_financials), or congressional trades (not offered). Insiders file within 2 business days of a trade.',
+      input: {
+        ticker: S('string', 'US stock ticker, for example NVDA. Leave out for a market-wide feed of the newest filings.', ['NVDA'], { maxLength: 10 }),
+        limit: S('integer', 'How many filings to return, newest first, 1 to 20. Default 10.', [10], { minimum: 1, maximum: 20, default: 10 }),
+        buys_only: S('boolean', 'true keeps only filings with an open-market purchase (code P).', [false], { default: false }),
+      },
+      output: { scope: S('string', 'ticker or market.', ['ticker']), ticker: S(['string', 'null'], 'Ticker sent.', ['NVDA']), company: S(['string', 'null'], 'Company name for a ticker.', ['NVIDIA CORP']), summary: O('filings, open_market_buys, open_market_buy_value_usd, open_market_sales, open_market_sale_value_usd.', [{ filings: 10, open_market_sales: 4 }]), filings: A('Newest first: filed, url, issuer, ticker, owners (name, roles), rule_10b5_1_plan, transactions (date, code, type, shares, price_usd, value_usd, direction, shares_owned_after, ownership), derivative_transactions.', [[{ filed: '2026-12-11', issuer: 'NVIDIA CORP' }]]), notes: A('How to read the codes.', [['P is an open-market buy.']]), source: S('string', 'Data source.', ['SEC EDGAR Form 4 filings (sec.gov)']) },
+      requiredOut: ['scope', 'summary', 'filings', 'source'],
+    }),
+    def({
+      name: 'earnings_calendar', title: 'Get past and estimated next earnings dates', key: 'earningsCalendar',
+      text: 'Earnings dates for up to 5 US-listed companies from SEC filings: the dates of recent earnings releases (Form 8-K, Item 2.02) with links, the latest 10-Q and 10-K, and an estimated next earnings date with a plus or minus 7 day window, based on when the company reported the same quarter last year. The estimate is labeled as an estimate, not a confirmed date. Do not use it for financial figures (company_financials) or for a market-wide calendar of all companies (not offered).',
+      input: { tickers: S('string', 'Comma-separated US tickers, 1 to 5.', ['AAPL,MSFT'], { maxLength: 60 }) },
+      output: { companies: A('One per ticker: ticker, company, fiscal_year_end, next_earnings_estimate (date, window_start, window_end, basis), recent_earnings_releases (date, url), recent_reports (form, filed, period_end).', [[{ ticker: 'AAPL', next_earnings_estimate: { date: '2027-01-28' } }]]), notes: A('How the estimate works.', [['next_earnings_estimate is our estimate.']]), source: S('string', 'Data source.', ['SEC EDGAR company submissions (data.sec.gov)']) },
+      requiredOut: ['companies', 'notes', 'source'],
+    }),
+    def({
+      name: 'building_permits', title: 'Get new housing permits for a county, metro or city', key: 'buildingPermits',
+      text: 'New privately owned housing units authorized by building permits, from the US Census Bureau Building Permits Survey: the latest month, the same month a year ago, year to date versus last year, split into single-family, 2 to 4 unit and 5+ unit buildings, with permit values. Send exactly one of county_fips, cbsa (metro code) or city with state. Covers new residential construction nationwide. Do not use it for remodels, commercial permits or individual permit records (not offered), or for prices (zip_housing_trends). Census publishes each month about 6 to 7 weeks after it ends.',
+      input: {
+        county_fips: S('string', '5-digit county FIPS code, for example 06061 for Placer County, CA.', ['06061'], { pattern: '^\\d{5}$' }),
+        cbsa: S('string', '5-digit metro (CBSA) code, for example 40900 for Sacramento-Roseville-Folsom.', ['40900'], { pattern: '^\\d{5}$' }),
+        city: S('string', 'City or town name, used with state.', ['Austin'], { maxLength: 60 }),
+        state: S('string', '2-letter state code, required with city.', ['TX'], { minLength: 2, maxLength: 2 }),
+      },
+      minProperties: 1,
+      output: { area: O('The area sent and its Census name.', [{ cbsa: '40900', name: 'Sacramento-Roseville-Folsom  CA' }]), latest_month: S('string', 'YYYY-MM of the newest data.', ['2026-10']), month: O('total_units, total_value_usd, single_family_units, two_to_four_units, five_plus_units, by_structure.', [{ total_units: 487 }]), month_year_ago: O('Same fields for the same month last year.', [{ total_units: 520 }]), month_change_pct: S(['number', 'null'], 'Change versus the same month last year.', [-6.3]), year_to_date: O('Same fields, January through latest_month.', [{ total_units: 6100 }]), year_to_date_prior_year: O('Same period last year.', [{ total_units: 5900 }]), year_to_date_change_pct: S(['number', 'null'], 'Year-to-date change.', [3.4]), notes: A('Coverage notes.', [['New residential construction only.']]), source: S('string', 'Data source.', ['US Census Bureau Building Permits Survey']) },
+      requiredOut: ['area', 'latest_month', 'month', 'source'],
+    }),
+    def({
+      name: 'zip_housing_trends', title: 'Get home price and rent trends for a ZIP code', key: 'zipHousingTrends',
+      text: 'Housing trends for a US ZIP code from free government data: the FHFA House Price Index for the three-digit ZIP area (1-, 3- and 5-year price change and the last 8 quarters) and US Census figures for the exact ZIP (median home value and rent now versus 5 and 10 years earlier, renter share and vacancy). Use it to judge whether a market is rising or cooling. Do not use it for one property (property_lookup), demographics (area_demographics) or monthly listing prices (not offered). Census numbers are 5-year averages that trail the market.',
+      input: { zip: S('string', '5-digit US ZIP code, for example 95603.', ['95603'], { pattern: '^\\d{5}$' }) },
+      output: { zip: S('string', 'ZIP sent.', ['95603']), prices: O('fhfa_house_price_index: area, index_type, latest_quarter, index_latest, change_1y_pct, change_3y_pct, change_5y_pct, last_8_quarters.', [{ fhfa_house_price_index: { change_1y_pct: 0.2 } }]), census_trend: O('latest, five_years_earlier, ten_years_earlier, home_value_change_5y_pct, rent_change_5y_pct, home_value_change_10y_pct, rent_change_10y_pct.', [{ rent_change_5y_pct: 22.1 }]), notes: A('How to read the figures.', [['Census figures trail the market.']]), warnings: A('Missing data.', [[]]), sources: A('Data sources.', [['FHFA House Price Index', 'US Census Bureau ACS 5-year']]) },
+      requiredOut: ['zip', 'census_trend', 'sources'],
+    }),
+    def({
+      name: 'page_read', title: 'Read a web page as text (cheapest)', key: 'pageRead',
+      text: 'The cheapest way to read a public web page: returns the title, description and the main text as clean Markdown, up to max_chars. It checks the site robots.txt first and will not read pages the site asks bots to skip (not charged). No JavaScript rendering and no links list. Do not use it when you need the page links (web_read), PDFs (pdf_extract) or pages that need a real browser (page_screenshot).',
+      input: {
+        url: S('string', 'Public http or https URL.', ['https://www.sec.gov/about'], { maxLength: 2000 }),
+        max_chars: S('integer', 'Maximum Markdown characters, 500 to 20000. Default 8000.', [8000], { minimum: 500, maximum: 20000, default: 8000 }),
+      },
+      required: ['url'],
+      output: { url: S('string', 'URL sent.', ['https://www.sec.gov/about']), final_url: S('string', 'URL after redirects.', ['https://www.sec.gov/about']), title: S('string', 'Page title.', ['About the SEC']), markdown: S('string', 'Main text as Markdown.', ['# About the SEC']), word_count: S('integer', 'Words in markdown.', [812]), truncated: S('boolean', 'True when cut at max_chars.', [false]), robots_txt: S('string', 'Whether robots.txt was found and allowed the page.', ['checked, allowed']) },
+      requiredOut: ['url', 'title', 'markdown', 'word_count', 'truncated'],
+    }),
   ];
 }
 
 export const DATA_TOOL_EXAMPLES = {
+  insider_trades: { arguments: { ticker: 'NVDA', limit: 10 }, note: 'Leave ticker out with buys_only true for market-wide insider buying.' },
+  earnings_calendar: { arguments: { tickers: 'AAPL,MSFT' }, note: 'The next date is an estimate from last year, not a confirmed date.' },
+  building_permits: { arguments: { cbsa: '40900' }, note: 'Or county_fips 06061, or city Austin with state TX.' },
+  zip_housing_trends: { arguments: { zip: '95603' }, note: 'FHFA price index plus Census value and rent trends.' },
+  page_read: { arguments: { url: 'https://www.sec.gov/about' }, note: 'Use web_read when you also need the links.' },
   crypto_quote: { arguments: { symbols: 'BTC,ETH,SOL' }, note: 'One charge covers up to 10 coins.' },
   company_financials: { arguments: { ticker: 'AAPL', period: 'annual', limit: 4 }, note: 'Use period quarterly for 3-month results.' },
   sec_search: { arguments: { query: '"data center" capacity', forms: '10-K', from: '2026-01-01' }, note: 'Then open document_url with web_read.' },

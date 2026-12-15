@@ -23,6 +23,8 @@ export const UPSTREAM_HOSTS = new Set([
   'services.arcgis.com',
   'services1.arcgis.com',
   'www.fema.gov',
+  // 1.4.0
+  'www2.census.gov',
 ]);
 
 export async function fetchJson(url, fetchImpl, { headers = {}, timeoutMs = 12000, method = 'GET', body } = {}) {

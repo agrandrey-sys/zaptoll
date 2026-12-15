@@ -56,6 +56,11 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `property_risk`: 20 credits. FEMA National Risk Index for 18 hazards plus flood zone.
 - `insurance_estimate`: 25 credits. Homeowners, renters and flood insurance cost range (an estimate, not a quote).
 - `area_demographics`: 10 credits. Census figures for a ZIP, county or state.
+- `insider_trades`: 10 credits. Insider buys and sells from SEC Form 4, one ticker or market-wide.
+- `earnings_calendar`: 5 credits. Past earnings dates and an estimated next date for up to 5 tickers.
+- `building_permits`: 5 credits. New housing units permitted by county, metro or city (Census).
+- `zip_housing_trends`: 5 credits. FHFA price index plus Census value and rent trends for a ZIP.
+- `page_read`: 2 credits. Cheapest page text as Markdown; respects robots.txt.
 - `wallet_balance`: free.
 
 Failed upstream calls are refunded. When credits run out the server answers 402 and charges nothing. Top up by card or with USDC on Solana: https://zaptoll.com/docs

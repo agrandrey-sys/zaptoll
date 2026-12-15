@@ -1,5 +1,5 @@
 import { HttpError } from './errors.js';
-import { fetchJson } from './upstream.js';
+import { fetchJson, UPSTREAM_HOSTS } from './upstream.js';
 
 const FILING_FORMS = new Set(['10-K', '10-Q', '8-K', '4', '10-K/A', '10-Q/A', '8-K/A', '4/A']);
 const TICKER_URL = 'https://www.sec.gov/files/company_tickers.json';
@@ -159,6 +159,32 @@ export class EdgarProvider {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       await secGate();
       return fetchJson(url, this.fetchImpl, { headers: secHeaders(this.userAgent) });
+    }
+  }
+
+  /** Text fetch (Form 4 filings, Atom feeds) under the same 8-per-second gate and one retry. */
+  async secText(url) {
+    const once = async () => {
+      await secGate();
+      const host = new URL(url).hostname;
+      if (!UPSTREAM_HOSTS.has(host)) throw new HttpError(500, 'internal', 'Upstream host is not allowlisted.');
+      let res;
+      try {
+        res = await this.fetchImpl(url, { headers: { 'user-agent': this.userAgent, accept: '*/*' }, redirect: 'error', signal: AbortSignal.timeout(12000) });
+      } catch (err) {
+        throw new HttpError(502, 'upstream_error', err?.name === 'TimeoutError' ? 'Upstream timed out.' : 'Upstream request failed: ' + err.message, { refund: true });
+      }
+      if (res.status === 429) throw new HttpError(503, 'upstream_rate_limited', 'SEC is rate limiting right now. Retry in a few seconds. You were not charged.', { refund: true });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new HttpError(502, 'upstream_error', 'Upstream ' + host + ' returned HTTP ' + res.status + '.', { refund: true });
+      return res.text();
+    };
+    try {
+      return await once();
+    } catch (err) {
+      if (!(err instanceof HttpError) || err.code !== 'upstream_rate_limited') throw err;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      return once();
     }
   }
 

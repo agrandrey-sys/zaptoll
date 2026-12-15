@@ -1,6 +1,7 @@
 import { HttpError } from './errors.js';
 import { fetchJson, UPSTREAM_HOSTS } from './upstream.js';
 import { cacheGet, cacheSet } from './cache.js';
+import { DATA_TOOLS_2 } from './data-tools-2.js';
 import { CENSUS_ATTRIBUTION, DEFAULT_ACS_YEAR, femaFlood } from './property.js';
 
 /**
@@ -12,7 +13,7 @@ import { CENSUS_ATTRIBUTION, DEFAULT_ACS_YEAR, femaFlood } from './property.js';
  *   National Weather Service, Coinbase Exchange public market data.
  */
 
-export const DATA_UA = 'ZapToll/1.3 (+https://zaptoll.com; admin@zaptoll.com)';
+export const DATA_UA = 'ZapToll/1.4 (+https://zaptoll.com; admin@zaptoll.com)';
 const HEADERS = { 'user-agent': DATA_UA, accept: 'application/json' };
 
 function bad(code, message) {
@@ -990,6 +991,7 @@ export const DATA_TOOLS = [
   { name: 'property_risk', priceKey: 'propertyRisk', parse: (a) => parseLocation(a), run: propertyRiskTool },
   { name: 'insurance_estimate', priceKey: 'insuranceEstimate', parse: (a) => parseLocation(a, { requireAddress: true }), run: insuranceEstimateTool },
   { name: 'area_demographics', priceKey: 'areaDemographics', parse: parseAreaArgs, run: areaDemographicsTool },
+  ...DATA_TOOLS_2,
 ];
 
 export const DATA_TOOL_MAP = new Map(DATA_TOOLS.map((t) => [t.name, t]));

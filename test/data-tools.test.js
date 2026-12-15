@@ -133,12 +133,12 @@ const MIAMI = '1700 Convention Center Dr, Miami Beach, FL 33139';
 const PARADISE = '5555 Skyway, Paradise, CA 95969';
 
 test('every data tool has a price, an MCP definition, an example and a REST path', () => {
-  assert.equal(MCP_TOOLS.length, 20);
+  assert.equal(MCP_TOOLS.length, 25);
   const names = new Set(MCP_TOOLS.map((t) => t.name));
   for (const tool of DATA_TOOLS) {
     assert.ok(names.has(tool.name), tool.name);
     const price = PRICES[tool.priceKey];
-    assert.ok(price.credits >= 3 && price.credits <= 25, tool.name);
+    assert.ok(price.credits >= 2 && price.credits <= 25, tool.name);
     assert.match(price.path, /^\/v1\//);
     const def = MCP_TOOLS.find((t) => t.name === tool.name);
     assert.match(def.description, new RegExp('Price: ' + price.credits + ' credits'));

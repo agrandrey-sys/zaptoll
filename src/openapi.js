@@ -31,7 +31,7 @@ export function buildOpenAPI(starterCredits) {
       title: 'ZapToll',
       version: VERSION,
       summary: 'Pay-per-call MCP and REST tools for AI agents.',
-      description: 'One API key, one credit balance. 1 credit = $0.001. No monthly minimum. Data tools for finance and real estate agents: markets, SEC financials and filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics, and the web. MCP lives at POST /mcp.',
+      description: 'One API key, one credit balance. 1 credit = $0.001. No monthly minimum. Data tools for finance and real estate agents: markets, insider trades, earnings dates, SEC financials and filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics, building permits, ZIP housing trends, and the web. MCP lives at POST /mcp.',
       contact: { name: 'ZapToll support', email: 'support@zaptoll.com', url: 'https://zaptoll.com/docs' },
       termsOfService: 'https://zaptoll.com/terms',
     },
