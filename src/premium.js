@@ -72,19 +72,22 @@ async function connectIdle(puppeteer, binding) {
   return null;
 }
 
-async function openBrowser(puppeteer, binding) {
+// Browsers are closed after every screenshot, so a call right after another can hit the
+// free plan's new-browser rate limit. Retry the launch for about 20 seconds before giving up.
+export const LAUNCH_RETRY_DELAYS_MS = [2000, 4000, 6000, 8000];
+
+export async function openBrowser(puppeteer, binding, delays = LAUNCH_RETRY_DELAYS_MS) {
   // Pick up a leftover idle session if one exists, otherwise launch a fresh browser.
-  // Every browser is closed right after its screenshot, so browser time is only billed while a page renders.
   const idle = await connectIdle(puppeteer, binding);
   if (idle) return idle;
   let lastError;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
     try {
       return await puppeteer.launch(binding);
     } catch (err) {
       lastError = err;
-      // Launch limit hit: wait briefly, reuse a session if one appeared, then try again.
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      if (attempt === delays.length) break;
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
       const again = await connectIdle(puppeteer, binding);
       if (again) return again;
     }
