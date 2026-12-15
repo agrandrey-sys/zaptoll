@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { evmPoolLiquidity, simulateSellTransfer, encodeAggregate3, decodeAggregate3, MULTICALL3 } from '../src/evm-liquidity.js';
 import { SIM_WALLET, SIM_SLOT_KEYS } from '../src/sim-slots.js';
-import { computeVerdict, parseTokenVerdictArgs } from '../src/token-verdict.js';
+import { computeVerdict, parseTokenVerdictArgs, resetDexBackoff } from '../src/token-verdict.js';
 import { cacheClear } from '../src/cache.js';
 
 const TOKEN = '0x' + 'b'.repeat(40);
@@ -93,6 +93,7 @@ test('sell simulation: flags a blocked sell, passes a normal token, and admits a
 
 test('verdict with DexScreener down: on-chain liquidity is used and a honeypot grades F', async () => {
   cacheClear();
+  resetDexBackoff();
   const v = await computeVerdict(parseTokenVerdictArgs({ address: TOKEN, chain: 'ethereum' }), { fetchImpl: fetchFor(fakeNode({ wethWei: 10n ** 17n, honeypot: true })), config: {} });
   assert.equal(v.grade, 'F');
   assert.equal(v.market.source, 'onchain_estimate');
@@ -104,6 +105,7 @@ test('verdict with DexScreener down: on-chain liquidity is used and a honeypot g
 
 test('verdict with DexScreener down: a sellable token with deep pools is not capped', async () => {
   cacheClear();
+  resetDexBackoff();
   const v = await computeVerdict(parseTokenVerdictArgs({ address: TOKEN, chain: 'ethereum' }), { fetchImpl: fetchFor(fakeNode({ wethWei: 200n * 10n ** 18n })), config: {} });
   assert.equal(v.checks.find((c) => c.id === 'liquidity').status, 'pass');
   assert.equal(v.checks.find((c) => c.id === 'sell_simulation').status, 'pass');
@@ -128,6 +130,7 @@ test('sell simulation: an RPC rate limit is unknown, not a honeypot', async () =
 
 test('verdict when DexScreener has no pairs: still finds the pool on-chain and runs the sell simulation', async () => {
   cacheClear();
+  resetDexBackoff();
   const v = await computeVerdict(parseTokenVerdictArgs({ address: TOKEN, chain: 'ethereum' }), { fetchImpl: fetchFor(fakeNode({ wethWei: 0n, honeypot: true }), { dexDown: false }), config: {} });
   assert.equal(v.grade, 'F');
   assert.equal(v.market.source, 'onchain_estimate');

@@ -2,6 +2,7 @@ import { HttpError } from './errors.js';
 import { fetchJson } from './upstream.js';
 import { cacheGet, cacheSet } from './cache.js';
 import { EVM_DEX, evmPoolLiquidity, simulateSellTransfer } from './evm-liquidity.js';
+import { findSolanaPools, valueSolanaPools, SOL_QUOTES, SOL_VENUES } from './sol-liquidity.js';
 
 /**
  * token_verdict (1.5.0): a pre-trade risk grade for a crypto token or wallet.
@@ -83,8 +84,11 @@ export async function dexPairs(dexChain, address, fetchImpl) {
 }
 
 const DEX_FRESH_MS = 120_000;
-const DEX_STALE_MS = 30 * 60_000;
-/** DexScreener with a shared cache: fresh for 2 minutes; if DexScreener is rate limiting, reuse data up to 30 minutes old and say so. */
+const DEX_STALE_MS = 6 * 3600_000;
+const DEX_BACKOFF_MS = 60_000;
+let dexBackoffUntil = 0;
+export function resetDexBackoff() { dexBackoffUntil = 0; }
+/** DexScreener with a shared cache: fresh for 2 minutes; if DexScreener is rate limiting, reuse data up to 6 hours old and say so, and back off for a minute after a 429. */
 export async function dexPairsCached(dexChain, address, fetchImpl, db, nowMs = Date.now()) {
   const key = 'dex:' + dexChain + ':' + address.toLowerCase();
   const hit = cacheGet(key);
@@ -97,7 +101,9 @@ export async function dexPairsCached(dexChain, address, fetchImpl, db, nowMs = D
     }
   }
   try {
-    const pairs = (await dexPairs(dexChain, address, fetchImpl)).slice(0, 30);
+    // After a rate limit, skip DexScreener for a minute instead of waiting on it for every request.
+    if (nowMs < dexBackoffUntil) throw new HttpError(503, 'upstream_backoff', 'DexScreener backoff');
+    const pairs = await dexPairs(dexChain, address, fetchImpl).catch((err) => { if (/rate limit|429|1015/i.test(String(err?.message || '')) || err?.status === 429) dexBackoffUntil = nowMs + DEX_BACKOFF_MS; throw err; }).then((p) => p.slice(0, 30));
     cacheSet(key, pairs, DEX_FRESH_MS);
     if (db?.prepare) {
       try { await db.prepare('INSERT INTO cache_entries (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind(key, JSON.stringify(pairs), nowMs).run(); } catch { /* cache is best effort */ }
@@ -256,6 +262,28 @@ function sellSimCheck(sim) {
   return unavailable('sell_simulation', 'Sell simulation (honeypot)', 'Could not simulate: ' + sim.reason + '.');
 }
 
+const SOL_POOLS_MS = 30 * 60_000;
+/** Pool addresses for a mint change rarely: cache the getProgramAccounts scan for 30 minutes (memory and D1). */
+async function cachedSolanaPools(mint, rpc, db, nowMs) {
+  const key = 'solpools:' + mint;
+  const hit = cacheGet(key);
+  if (hit) return hit;
+  if (db?.prepare) {
+    try {
+      const row = await db.prepare('SELECT value, updated_at FROM cache_entries WHERE key = ?').bind(key).first();
+      if (row && nowMs - row.updated_at < SOL_POOLS_MS) { const v = JSON.parse(row.value); cacheSet(key, v, SOL_POOLS_MS - (nowMs - row.updated_at)); return v; }
+    } catch { /* rescan */ }
+  }
+  const found = await findSolanaPools(mint, rpc);
+  if (found.failed === 0) {
+    const v = { pools: found.pools.slice(0, 400), failed: 0, scanned: found.scanned };
+    cacheSet(key, v, SOL_POOLS_MS);
+    if (db?.prepare) { try { await db.prepare('INSERT INTO cache_entries (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind(key, JSON.stringify(v), nowMs).run(); } catch { /* best effort */ } }
+    return v;
+  }
+  return found;
+}
+
 async function solPriceUsd(fetchImpl) {
   const hit = cacheGet('verdict:solusd');
   if (hit) return hit;
@@ -339,10 +367,33 @@ async function solanaToken(address, mintInfo, programOwner, rpcUrl, fetchImpl, n
   if (market && dexR.value?.stale_minutes) market.stale_minutes = dexR.value.stale_minutes;
   let marketSource = dexR.ok ? (dexR.value?.stale_minutes ? 'dexscreener_cached' : 'dexscreener') : null;
   if (!market) {
-    const est = await settle(onchainLiquidity(poolOwners, rpcUrl, fetchImpl));
-    if (est.ok && est.value) {
+    const why = dexR.ok ? 'DexScreener had no data for this token' : 'DexScreener was unavailable';
+    const rpc = (method, params) => solRpc(rpcUrl, method, params, fetchImpl);
+    const isQuote = Boolean(SOL_QUOTES[address]);
+    const [est, scan, sigs, solR] = await Promise.all([
+      settle(onchainLiquidity(poolOwners, rpcUrl, fetchImpl)),
+      isQuote ? Promise.resolve({ ok: false }) : settle(cachedSolanaPools(address, rpc, cacheDb, nowMs)),
+      settle(solRpc(rpcUrl, 'getSignaturesForAddress', [address, { limit: 1000 }], fetchImpl)),
+      settle(solPriceUsd(fetchImpl)),
+    ]);
+    const sigList = sigs.ok && Array.isArray(sigs.value) ? sigs.value : null;
+    const oldest = sigList && sigList.length && sigList.length < 1000 ? sigList[sigList.length - 1]?.blockTime : null;
+    const ageInfo = { age_ms: oldest ? Math.max(0, nowMs - oldest * 1000) : null, sig_count: sigList ? sigList.length : null };
+    const val = scan.ok && solR.ok ? await settle(valueSolanaPools(scan.value, rpc, solR.value, nowMs)) : { ok: false };
+    const price = num(assetR.ok ? assetR.value?.token_info?.price_info?.price_per_token : null);
+    if (isQuote) {
+      market = { estimated: true, quote_asset: true, why, liquidity_reported: true, liquidity_usd: null, complete: true, price_usd: price, ...ageInfo };
+      marketSource = 'onchain_estimate';
+    } else if (val.ok && val.value) {
+      const v = val.value;
+      // Pools found among the top holders (pump.fun, PumpSwap) only count when the program scan found none, since they are not activity-checked.
+      const holderLiq = !v.pools_found && est.ok && est.value ? est.value.liquidity_usd : 0;
+      market = { estimated: true, why, venues: [...SOL_VENUES, ...(holderLiq ? ['pump.fun or PumpSwap pools among the top holders'] : [])], liquidity_reported: true, liquidity_usd: Math.max(v.liquidity_usd, holderLiq), idle_usd: v.idle_usd, idle_days: v.idle_days, pair_count: v.pools, pools_found: v.pools_found + (holderLiq ? 1 : 0), complete: v.complete, price_usd: price, fdv_usd: null, volume_24h_usd: null, price_change_24h_pct: null, top_pair: v.top ? { dex: v.top.venue, pair_address: v.top.pool, liquidity_usd: v.top.liquidity_usd, url: null, chain: 'solana' } : null, ...ageInfo };
+      marketSource = 'onchain_estimate';
+    } else if (est.ok && est.value) {
       market = { estimated: true, liquidity_reported: true, liquidity_usd: est.value.liquidity_usd, pair_count: est.value.pools, complete: est.value.complete, price_usd: num(assetR.ok ? assetR.value?.token_info?.price_info?.price_per_token : null), fdv_usd: null, volume_24h_usd: null, price_change_24h_pct: null, buys_24h: null, sells_24h: null, first_pair_created_at: null, age_ms: null, top_pair: null };
       marketSource = 'onchain_estimate';
+      Object.assign(market, ageInfo, { why });
     }
   }
   if (market && !market.price_usd && assetR.ok) market.price_usd = num(assetR.value?.token_info?.price_info?.price_per_token);
@@ -418,17 +469,32 @@ async function solanaToken(address, mintInfo, programOwner, rpcUrl, fetchImpl, n
   return { checks, market, token, established, marketSource };
 }
 
+function ageCheck(ageMs, what) {
+  if (ageMs < 86400000) return check('token_age', 'Token age', 'fail', what + ' only ' + ageText(ageMs) + ' ago. Most rugs happen in the first days.', 20, true);
+  if (ageMs < 7 * 86400000) return check('token_age', 'Token age', 'warn', what + ' ' + ageText(ageMs) + ' ago.', 12, true);
+  if (ageMs < 30 * 86400000) return check('token_age', 'Token age', 'warn', what + ' ' + ageText(ageMs) + ' ago.', 5, true);
+  return check('token_age', 'Token age', 'pass', what + ' ' + ageText(ageMs) + ' ago.', 0, true);
+}
+
 function estimatedMarketChecks(m, established) {
   const L = m.liquidity_usd || 0;
-  const note = ' Estimated from on-chain pool reserves (pump.fun, PumpSwap, Orca, Meteora DLMM and Raydium CLMM pools) because DexScreener was unavailable.';
+  const why = m.why || 'DexScreener was unavailable';
+  const venues = m.venues || ['pump.fun', 'PumpSwap', 'Orca', 'Meteora DLMM', 'Raydium CLMM'];
+  const note = ' Estimated from on-chain pool reserves (' + venues.join(', ') + ') because ' + why + '.';
+  const idle = m.idle_usd >= 1000 ? ' Another ' + usd(m.idle_usd) + ' sits in pools with no trades for ' + (m.idle_days != null ? m.idle_days + '+ days' : 'a long time') + ' and is not counted.' : '';
   const out = [];
-  if (L >= 250_000) out.push(check('liquidity', 'DEX liquidity', 'pass', 'Deep liquidity (at least ' + usd(L) + ').' + note, 0, true));
-  else if (!m.complete) out.push(unavailable('liquidity', 'DEX liquidity', 'DexScreener was unavailable and some pools could not be read on-chain (we found about ' + usd(L) + ' in the pools we can read).', true));
-  else if (L < 10_000) out.push(check('liquidity', 'DEX liquidity', 'fail', 'Very thin liquidity (about ' + usd(L) + ').' + note, 30, true));
-  else if (L < 50_000) out.push(check('liquidity', 'DEX liquidity', 'warn', 'Low liquidity (about ' + usd(L) + ').' + note, 15, true));
-  else out.push(check('liquidity', 'DEX liquidity', 'warn', 'Modest liquidity (about ' + usd(L) + ').' + note, 6, true));
-  out.push(unavailable('token_age', 'Token age', 'DexScreener was unavailable, so no listing date.', true));
-  out.push(unavailable('sell_activity', 'Sell activity (honeypot hint)', 'DexScreener was unavailable.'));
+  if (m.quote_asset) out.push(check('liquidity', 'DEX liquidity', 'pass', 'This is one of the main quote assets on Solana DEXes (pools are priced against it), so liquidity is deep.', 0, true));
+  else if (L >= 250_000) out.push(check('liquidity', 'DEX liquidity', 'pass', 'Deep liquidity (about ' + usd(L) + (m.pair_count ? ' across ' + m.pair_count + ' active pool' + (m.pair_count === 1 ? '' : 's') : '') + ').' + note + idle, 0, true));
+  else if (!m.complete) out.push(unavailable('liquidity', 'DEX liquidity', why + ' and some pools could not be read on-chain (we found about ' + usd(L) + ' in the pools we can read).', true));
+  else if (!m.pools_found && L === 0) out.push(check('liquidity', 'DEX liquidity', 'warn', 'No trading pool with SOL, USDC or USDT found on ' + venues.join(', ') + ' (' + why + '). It may trade on another venue or not at all.' + idle, 20, true));
+  else if (L < 1_000) out.push(check('liquidity', 'DEX liquidity', 'fail', 'Active pools hold almost no liquidity (about ' + usd(L) + '). Selling could crash the price.' + note + idle, 40, true));
+  else if (L < 10_000) out.push(check('liquidity', 'DEX liquidity', 'fail', 'Very thin liquidity (about ' + usd(L) + ').' + note + idle, 30, true));
+  else if (L < 50_000) out.push(check('liquidity', 'DEX liquidity', 'warn', 'Low liquidity (about ' + usd(L) + ').' + note + idle, 15, true));
+  else out.push(check('liquidity', 'DEX liquidity', 'warn', 'Modest liquidity (about ' + usd(L) + ').' + note + idle, 6, true));
+  if (m.age_ms != null) out.push(ageCheck(m.age_ms, 'Token was created'));
+  else if (m.sig_count >= 1000) out.push(check('token_age', 'Token age', 'info', 'Creation date not read: the token has a long on-chain history (1,000+ transactions), so we did not page back to its start.', 0));
+  else out.push(unavailable('token_age', 'Token age', why + ', and the on-chain history could not be read.', true));
+  out.push(unavailable('sell_activity', 'Sell activity (honeypot hint)', why + '; buy and sell counts come from DexScreener.'));
   return out;
 }
 
@@ -620,7 +686,7 @@ export async function computeVerdict(query, ctx = {}) {
       if (kind === 'wallet') throw new HttpError(400, 'not_a_wallet', 'That address is a token mint, not a wallet. Use kind token or auto.', { refund: true });
       const t = await solanaToken(address, v, owner, rpcUrl, fetchImpl, nowMs, onHelius, ctx.cacheDb ?? ctx.db);
       if (t.marketSource && t.marketSource.startsWith('dexscreener')) sources.push('DexScreener');
-      if (t.marketSource === 'onchain_estimate') sources.push('Coinbase (SOL price)');
+      if (t.marketSource === 'onchain_estimate') sources.push(t.market?.quote_asset ? 'Solana RPC (quote asset)' : 'On-chain DEX pool reserves', 'Coinbase (SOL price)');
       result = { kind: 'token', ...t };
     } else if ((owner === TOKEN_PROGRAM || owner === TOKEN_2022) && ptype === 'account') {
       throw new HttpError(400, 'token_account', 'That is a token account, not a mint or wallet. Its mint is ' + (v.data.parsed.info?.mint || 'unknown') + ' and its owner wallet is ' + (v.data.parsed.info?.owner || 'unknown') + '. You were not charged.', { refund: true });
