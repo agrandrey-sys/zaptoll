@@ -351,6 +351,19 @@ async function meterPartner(request, ctx, tool, input, exec) {
     requestHash,
   };
   let decision = await ctx.billing.beginPartnerCharge(chargeArgs);
+  if (decision.type === 'replay') {
+    return {
+      status: 200,
+      body: JSON.parse(decision.existing.response_json),
+      headers: { 'x-idempotent-replay': 'true' },
+    };
+  }
+  if (decision.type === 'idem_conflict') {
+    throw new HttpError(409, 'idempotency_conflict', 'Idempotency-Key was already used for a different request.');
+  }
+  if (decision.type === 'idem_pending') {
+    throw new HttpError(409, 'idempotency_in_progress', 'A request with this Idempotency-Key is still running.');
+  }
   if (decision.type === 'idem_collision') {
     return partnerIdempotencyResult(ctx, keyHash, idempotencyKey, spec, requestHash);
   }

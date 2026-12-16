@@ -136,29 +136,49 @@ export function createEdgeBilling(db) {
       }
     },
 
-    // Partner hot path: one awaited batch (debit + in-flight ledger, and the
-    // idempotency claim when a key was sent). The success ledger update is not
-    // in this batch; the caller runs it after the response via waitUntil.
+    // Partner hot path: one awaited batch. When an idempotency key is present the
+    // batch reads that row first and skips the debit if it was already paid, so a
+    // replay does not need a balance. The success ledger update stays on waitUntil.
     async beginPartnerCharge({ keyHash, credits, endpoint, method, requestId, idemKey, requestHash }) {
       const now = new Date().toISOString();
       const ledgerId = newEdgeId('led');
-      const statements = [
-        db.prepare(`
+      const statements = [];
+      if (idemKey) {
+        statements.push(db.prepare(`
+          SELECT i.endpoint, i.request_hash, i.status, i.response_json
+          FROM idempotency i
+          JOIN api_keys k ON k.id = i.key_id
+          WHERE k.key_hash = ? AND i.idem_key = ?
+        `).bind(keyHash, idemKey));
+      }
+      const debitSql = idemKey
+        ? `
+          UPDATE api_keys
+          SET balance_credits = balance_credits - ?1, last_used_at = ?2
+          WHERE key_hash = ?3 AND balance_credits >= ?1
+            AND NOT EXISTS (
+              SELECT 1 FROM idempotency i
+              JOIN api_keys k ON k.id = i.key_id
+              WHERE k.key_hash = ?3 AND i.idem_key = ?4 AND i.status = 200
+            )
+          RETURNING id, label, key_prefix, key_hash, balance_credits, created_at, last_used_at
+        `
+        : `
           UPDATE api_keys
           SET balance_credits = balance_credits - ?1, last_used_at = ?2
           WHERE key_hash = ?3 AND balance_credits >= ?1
           RETURNING id, label, key_prefix, key_hash, balance_credits, created_at, last_used_at
-        `).bind(credits, now, keyHash),
-        db.prepare(`
-          INSERT INTO ledger (
-            id, key_id, timestamp, endpoint, method, status, latency_ms,
-            credits_charged, balance_after, request_id, entry_type, meta
-          )
-          SELECT ?1, id, ?2, ?3, ?4, 102, 0, ?5, balance_credits, ?6, 'usage', NULL
-          FROM api_keys
-          WHERE key_hash = ?7 AND changes() > 0
-        `).bind(ledgerId, now, endpoint, method, credits, requestId, keyHash),
-      ];
+        `;
+      statements.push(db.prepare(debitSql).bind(...(idemKey ? [credits, now, keyHash, idemKey] : [credits, now, keyHash])));
+      statements.push(db.prepare(`
+        INSERT INTO ledger (
+          id, key_id, timestamp, endpoint, method, status, latency_ms,
+          credits_charged, balance_after, request_id, entry_type, meta
+        )
+        SELECT ?1, id, ?2, ?3, ?4, 102, 0, ?5, balance_credits, ?6, 'usage', NULL
+        FROM api_keys
+        WHERE key_hash = ?7 AND changes() > 0
+      `).bind(ledgerId, now, endpoint, method, credits, requestId, keyHash));
       if (idemKey) {
         statements.push(db.prepare(`
           INSERT INTO idempotency (key_id, idem_key, endpoint, request_hash, status, response_json, created_at)
@@ -174,7 +194,15 @@ export function createEdgeBilling(db) {
         if (idemKey && isUnique(err)) return { type: 'idem_collision' };
         throw err;
       }
-      const key = results[0]?.results?.[0];
+      const existing = idemKey ? results[0]?.results?.[0] : null;
+      if (existing) {
+        if (existing.status === 200 && existing.response_json) {
+          if (existing.endpoint !== endpoint || existing.request_hash !== requestHash) return { type: 'idem_conflict', existing };
+          return { type: 'replay', existing };
+        }
+        return { type: 'idem_pending', existing };
+      }
+      const key = results[idemKey ? 1 : 0]?.results?.[0];
       if (!key) return { type: 'rejected' };
       return { type: 'charged', key, balance: key.balance_credits, ledgerId };
     },

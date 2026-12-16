@@ -139,10 +139,102 @@ test('a successful partner call awaits one D1 round trip', async () => {
   });
   assert.equal(replay.status, 200);
   assert.equal(replay.headers.get('x-idempotent-replay'), 'true');
+  assert.equal(replay.json.result.verdict, 'ok');
   assert.equal(mock.seen.length, 1);
-  assert.equal(stats.awaited, 2);
+  assert.equal(stats.awaited, 1);
   const balance = db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(key.id);
   assert.equal(balance.balance_credits, 4970);
+});
+
+function panelBodySized(size) {
+  return {
+    stimulus_type: 'headline_ab',
+    audience: 'US adults who read market news',
+    panel_size: size,
+    variants: [
+      { id: 'A', text: 'Get the report before the open' },
+      { id: 'B', text: 'Morning report with five tickers' },
+    ],
+  };
+}
+
+test('a zero-balance replay of a paid idempotency key is not a 402', async () => {
+  const db = createMemoryD1();
+  const background = [];
+  const deps = { scheduleBackground: (fn) => background.push(fn) };
+  const key = await issue(db, { ZAPTOLL_STARTER_CREDITS: '25000' });
+  const saved = partnerFetch(200, { collected_by_fieldpanel_usd: 0, panel_size_drawn: 960, winner: 'A' });
+  const paid = await call(db, '/v1/fieldpanel/customer-panel-test-960', {
+    method: 'POST',
+    body: panelBodySized(960),
+    headers: { authorization: key.authorization, 'idempotency-key': 'panel-960' },
+    fetchImpl: saved.fetchImpl,
+    deps,
+  });
+  assert.equal(paid.status, 200);
+  assert.equal(paid.json.balance_credits, 0);
+  assert.equal(paid.json.result.winner, 'A');
+  assert.equal(background.length, 1);
+  await background[0]();
+  assert.equal(db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(key.id).balance_credits, 0);
+
+  const replay = await call(db, '/v1/fieldpanel/customer-panel-test-960', {
+    method: 'POST',
+    body: panelBodySized(960),
+    headers: { authorization: key.authorization, 'idempotency-key': 'panel-960' },
+    fetchImpl: saved.fetchImpl,
+    deps,
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.headers.get('x-idempotent-replay'), 'true');
+  assert.equal(replay.json.result.winner, 'A');
+  assert.equal(replay.json.credits_charged, 25000);
+  assert.equal(saved.seen.length, 1);
+  assert.equal(db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(key.id).balance_credits, 0);
+
+  const fresh = await call(db, '/v1/fieldpanel/customer-panel-test-960', {
+    method: 'POST',
+    body: panelBodySized(960),
+    headers: { authorization: key.authorization, 'idempotency-key': 'panel-960-new' },
+    fetchImpl: saved.fetchImpl,
+    deps,
+  });
+  assert.equal(fresh.status, 402);
+  assert.equal(fresh.json.error.code, 'insufficient_credits');
+  assert.equal(fresh.json.error.credits_charged, 0);
+  assert.equal(saved.seen.length, 1);
+  assert.equal(db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(key.id).balance_credits, 0);
+
+  const largeKey = await issue(db, { ZAPTOLL_STARTER_CREDITS: '25000' });
+  const huge = { collected_by_fieldpanel_usd: 0, pad: 'x'.repeat(20_000) };
+  const large = partnerFetch(200, huge);
+  const first = await call(db, '/v1/fieldpanel/customer-panel-test-960', {
+    method: 'POST',
+    body: panelBodySized(960),
+    headers: { authorization: largeKey.authorization, 'idempotency-key': 'panel-960-large' },
+    fetchImpl: large.fetchImpl,
+    deps,
+  });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.result.pad.length, 20_000);
+  await background.at(-1)();
+  const stored = db.sqlite.prepare('SELECT response_json FROM idempotency WHERE idem_key = ?').get('panel-960-large');
+  assert.equal(JSON.parse(stored.response_json).result_retained, false);
+  assert.equal(db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(largeKey.id).balance_credits, 0);
+
+  const omitted = await call(db, '/v1/fieldpanel/customer-panel-test-960', {
+    method: 'POST',
+    body: panelBodySized(960),
+    headers: { authorization: largeKey.authorization, 'idempotency-key': 'panel-960-large' },
+    fetchImpl: large.fetchImpl,
+    deps,
+  });
+  assert.equal(omitted.status, 200);
+  assert.equal(omitted.headers.get('x-idempotent-replay'), 'true');
+  assert.equal(omitted.json.result_retained, false);
+  assert.equal(omitted.json.result, null);
+  assert.equal(large.seen.length, 1);
+  assert.equal(db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(largeKey.id).balance_credits, 0);
 });
 
 test('partner refunds stay on the awaited path and concurrent calls cannot overspend', async () => {
