@@ -35,40 +35,34 @@ function fieldpanelVerify({ rawBody, receiptHeader, signature, secret, nowMs, ex
   return 200;
 }
 
-function padBase64Url(value) {
-  const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
-  return b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-}
-
 /**
- * Port of Slipcheck src/pay.ts authorizeZaptoll on cursor/slipcheck-mvp-a149.
- * The receipt header is base64url canonical JSON. The signature is the hex HMAC
- * of that header value. A bad signature is 402 in that code, and mode other than
- * test is 403.
+ * Port of Slipcheck src/pay.ts authorizeFieldpanel at commit d549c17.
+ * Plain JSON receipt. Signature is t=,v1= HMAC over the raw body hash.
+ * mode other than test is 403. A bad or stale signature is 401.
+ * tool other than slipcheck, or credits other than 30, is 402.
  */
-function slipcheckVerify({ receiptHeader, signature, secret, nowMs }) {
-  if (!receiptHeader || !signature) return 402;
-  const expectedMac = createHmac('sha256', secret).update(receiptHeader).digest('hex');
-  if (expectedMac !== String(signature).trim().toLowerCase()) return 402;
+function slipcheckVerify({ rawBody, receiptHeader, signature, secret, nowMs }) {
   let parsed;
   try {
-    parsed = JSON.parse(Buffer.from(padBase64Url(receiptHeader), 'base64').toString('utf8'));
+    parsed = JSON.parse(receiptHeader);
   } catch {
-    return 402;
+    return 401;
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 401;
   if (parsed.mode !== 'test') return 403;
-  if (parsed.v !== 1 || parsed.endpoint !== 'receipt_check' || parsed.credits !== 30) return 402;
-  if (typeof parsed.request_id !== 'string' || parsed.request_id.length < 8 || parsed.request_id.length > 80) return 402;
-  if (typeof parsed.exp !== 'number' || parsed.exp * 1000 < nowMs || parsed.exp * 1000 > nowMs + 5 * 60 * 1000) return 402;
-  const canonical = JSON.stringify({
-    v: 1,
-    endpoint: 'receipt_check',
-    credits: 30,
-    request_id: parsed.request_id,
-    exp: parsed.exp,
-    mode: 'test',
-  });
-  if (Buffer.from(padBase64Url(receiptHeader), 'base64').toString('utf8') !== canonical) return 402;
+  const signed = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(String(signature || '').trim());
+  const receiptId = typeof parsed.receipt_id === 'string' ? parsed.receipt_id : '';
+  const tool = typeof parsed.tool === 'string' ? parsed.tool : '';
+  const credits = typeof parsed.credits === 'number' ? parsed.credits : Number.NaN;
+  if (!signed || !receiptId || !tool || !Number.isFinite(credits)) return 401;
+  const t = Number(signed[1]);
+  const bodyHash = createHash('sha256').update(rawBody).digest('hex');
+  const expected = createHmac('sha256', secret).update(`${t}.${receiptId}.${credits}.${tool}.${bodyHash}`).digest('hex');
+  if (expected !== signed[2]) return 401;
+  const ageMs = nowMs - t * 1000;
+  if (ageMs > 5 * 60 * 1000 || t * 1000 - nowMs > 5 * 60 * 1000) return 401;
+  if (tool !== 'slipcheck' || credits !== 30) return 402;
+  if (receiptId.length > 200) return 402;
   return 200;
 }
 
@@ -109,6 +103,25 @@ test('Fieldpanel verifier accepts our signature, including the 5 minute limit', 
   assert.equal(fieldpanelVerify({ ...args, nowMs, rawBody: flipped }), 401);
   const wrong = JSON.stringify({ ...receipt, credits: 50 });
   assert.equal(fieldpanelVerify({ ...args, nowMs, receiptHeader: wrong }), 402);
+
+  const slipRaw = JSON.stringify({ image_base64: IMAGE, kind: 'receipt' });
+  const slipHash = createHash('sha256').update(slipRaw).digest('hex');
+  const slipReceipt = { receipt_id: 'rcpt_slip_unit', credits: 30, tool: 'slipcheck', mode: 'test' };
+  const slipMac = createHmac('sha256', SECRET).update(`1700000000.${slipReceipt.receipt_id}.30.slipcheck.${slipHash}`).digest('hex');
+  const slipArgs = {
+    rawBody: slipRaw,
+    receiptHeader: JSON.stringify(slipReceipt),
+    signature: `t=1700000000,v1=${slipMac}`,
+    secret: SECRET,
+    nowMs,
+  };
+  assert.equal(slipcheckVerify(slipArgs), 200);
+  assert.equal(slipcheckVerify({ ...slipArgs, nowMs: nowMs + 301_000 }), 401);
+  assert.equal(slipcheckVerify({ ...slipArgs, rawBody: `${slipRaw} ` }), 401);
+  const priced = { ...slipReceipt, credits: 50 };
+  const pricedMac = createHmac('sha256', SECRET).update(`1700000000.${priced.receipt_id}.50.slipcheck.${slipHash}`).digest('hex');
+  assert.equal(slipcheckVerify({ ...slipArgs, receiptHeader: JSON.stringify(priced), signature: `t=1700000000,v1=${pricedMac}` }), 402);
+  assert.equal(slipcheckVerify({ ...slipArgs, receiptHeader: JSON.stringify({ ...slipReceipt, mode: 'live' }) }), 403);
 });
 
 test('images over 8 MB are rejected before a partner call would be made', () => {
@@ -241,11 +254,17 @@ test('test mode is required, panel_size must match, and failures refund', async 
     assert.equal(JSON.stringify(mock.seen[0].headers).includes(key.key), false);
     const nowMs = Date.now();
     assert.equal(slipcheckVerify({
+      rawBody: mock.seen[0].body,
       receiptHeader: mock.seen[0].headers['X-Zaptoll-Receipt'],
       signature: mock.seen[0].headers['X-Zaptoll-Signature'],
       secret: SECRET,
       nowMs,
     }), 200);
+    const slipReceipt = JSON.parse(mock.seen[0].headers['X-Zaptoll-Receipt']);
+    assert.equal(slipReceipt.tool, 'slipcheck');
+    assert.equal(slipReceipt.credits, 30);
+    assert.equal(slipReceipt.mode, 'test');
+    assert.match(mock.seen[0].headers['X-Zaptoll-Signature'], /^t=\d+,v1=[0-9a-f]{64}$/);
     const sent = JSON.parse(mock.seen[0].body);
     assert.equal(sent.image_base64, IMAGE);
     assert.equal(sent.receipt_id, undefined);

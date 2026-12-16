@@ -13,13 +13,12 @@ import { PRICES } from './prices.js';
  *   mode "sandbox" would skip the signature. mode "test" does not, so the signature is required.
  *   Tool/credit mismatch is 402. A bad or stale signature (5 minutes) is 401.
  *
- * Slipcheck (src/pay.ts authorizeZaptoll on cursor/slipcheck-mvp-a149) still differs:
- *   POST {SLIPCHECK_URL}/v1/check
- *   Header X-Zaptoll-Receipt: base64url (no padding) of canonical JSON
- *     {v:1, endpoint:"receipt_check", credits:30, request_id, exp, mode:"test"}.
- *   Header X-Zaptoll-Signature: lowercase hex HMAC-SHA256 of that header value,
- *     not a t=,v1= signature and not a hash of the image body.
- *   mode other than "test" is 403. Wrong credits are 402. A bad signature is 402.
+ * Slipcheck (src/pay.ts authorizeFieldpanel at commit d549c17) uses the same
+ *   receipt shape. POST {SLIPCHECK_URL}/v1/check. The body is the image JSON.
+ *   X-Zaptoll-Receipt is plain JSON {receipt_id, credits:30, tool:"slipcheck", mode:"test"}.
+ *   X-Zaptoll-Signature is t=,v1= over the raw body hash. mode other than "test"
+ *   is 403. A bad or stale signature is 401. credits other than 30, or a reused
+ *   receipt_id, is 402. The older base64url receipt is no longer what we send.
  *
  * The shared secret is read from ZAPTOLL_SHARED_SECRET. The caller's API key is never forwarded.
  */
@@ -346,13 +345,6 @@ async function hmacSha256Hex(secret, payload) {
   return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function base64Url(text) {
-  const bytes = textEncoder.encode(text);
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
-}
-
 function originOf(value, name) {
   if (!value) throw new HttpError(501, 'partner_not_configured', `${name} is not set. This call was not charged.`);
   let parsed;
@@ -385,7 +377,7 @@ function partnerError(status, code, message) {
   throw new HttpError(status, code, message, { refund: true });
 }
 
-async function fieldpanelHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey }) {
+async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey }) {
   const raw = JSON.stringify(input);
   const bodyHash = await sha256HexBytes(textEncoder.encode(raw));
   const timestampSec = Math.floor(nowMs / 1000);
@@ -405,32 +397,10 @@ async function fieldpanelHeaders({ input, receiptId, tool, secret, nowMs, idempo
   return { raw, headers };
 }
 
-async function slipcheckHeaders({ receiptId, secret, nowMs, idempotencyKey }) {
-  const exp = Math.floor(nowMs / 1000) + RECEIPT_MAX_AGE_SEC;
-  const canonical = JSON.stringify({
-    v: 1,
-    endpoint: 'receipt_check',
-    credits: PRICES.slipcheck.credits,
-    request_id: receiptId,
-    exp,
-    mode: 'test',
-  });
-  const encoded = base64Url(canonical);
-  const headers = {
-    'content-type': 'application/json',
-    [RECEIPT_HEADER]: encoded,
-    [SIGNATURE_HEADER]: await hmacSha256Hex(secret, encoded),
-  };
-  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
-  return { headers };
-}
-
 export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey = null }) {
   const url = upstreamUrl(partner, tool);
   const timeoutMs = partner.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
-  const signed = tool.service === 'fieldpanel'
-    ? await fieldpanelHeaders({ input, receiptId, tool, secret: partner.secret, nowMs, idempotencyKey })
-    : { raw: JSON.stringify(input), ...(await slipcheckHeaders({ receiptId, secret: partner.secret, nowMs, idempotencyKey })) };
+  const signed = await signedReceiptHeaders({ input, receiptId, tool, secret: partner.secret, nowMs, idempotencyKey });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
