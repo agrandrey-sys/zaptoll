@@ -10,11 +10,17 @@ import { UPSTREAM_TIMEOUT_MS, decodeImageBase64, MAX_IMAGE_BYTES } from '../src/
 const SECRET = 'unit-test-partner-secret';
 const IMAGE = Buffer.from('0123456789abcdef0123456789abcdef').toString('base64');
 
+function receiptModeAccepted(workerMode, receiptMode) {
+  if (workerMode === 'sandbox') return receiptMode === 'sandbox' || receiptMode === 'test';
+  return receiptMode === 'live';
+}
+
 /**
- * Port of Fieldpanel src/payments.ts verifyPayment (ZapToll branch only).
- * Receipt header is plain JSON. Signature is t=,v1= over the raw body hash.
+ * Port of Fieldpanel src/payments.ts at commit bbdc898.
+ * MODE=sandbox accepts receipt mode sandbox (unsigned) or test (signed).
+ * MODE=live accepts only a signed mode live receipt.
  */
-function fieldpanelVerify({ rawBody, receiptHeader, signature, secret, nowMs, expectedTool, expectedCredits }) {
+function fieldpanelVerify({ rawBody, receiptHeader, signature, secret, nowMs, expectedTool, expectedCredits, workerMode = 'sandbox' }) {
   let receipt;
   try {
     receipt = JSON.parse(receiptHeader);
@@ -22,6 +28,7 @@ function fieldpanelVerify({ rawBody, receiptHeader, signature, secret, nowMs, ex
     return 400;
   }
   if (!receipt || typeof receipt.receipt_id !== 'string' || typeof receipt.tool !== 'string' || typeof receipt.credits !== 'number') return 400;
+  if (!receiptModeAccepted(workerMode, receipt.mode)) return 403;
   if (receipt.tool !== expectedTool || receipt.credits !== expectedCredits) return 402;
   if (receipt.mode === 'sandbox') return 200;
   const match = /^t=(\d+),v1=([0-9a-f]+)$/.exec(signature || '');
@@ -103,6 +110,12 @@ test('Fieldpanel verifier accepts our signature, including the 5 minute limit', 
   assert.equal(fieldpanelVerify({ ...args, nowMs, rawBody: flipped }), 401);
   const wrong = JSON.stringify({ ...receipt, credits: 50 });
   assert.equal(fieldpanelVerify({ ...args, nowMs, receiptHeader: wrong }), 402);
+  assert.equal(fieldpanelVerify({ ...args, nowMs, workerMode: 'live' }), 403);
+  const liveReceipt = { ...receipt, mode: 'live' };
+  const liveMac = createHmac('sha256', SECRET).update(`1700000000.${liveReceipt.receipt_id}.${liveReceipt.credits}.${liveReceipt.tool}.${bodyHash}`).digest('hex');
+  const liveArgs = { ...args, nowMs, receiptHeader: JSON.stringify(liveReceipt), signature: `t=1700000000,v1=${liveMac}` };
+  assert.equal(fieldpanelVerify({ ...liveArgs, workerMode: 'sandbox' }), 403);
+  assert.equal(fieldpanelVerify({ ...liveArgs, workerMode: 'live' }), 200);
 
   const slipRaw = JSON.stringify({ image_base64: IMAGE, kind: 'receipt' });
   const slipHash = createHash('sha256').update(slipRaw).digest('hex');
@@ -393,4 +406,166 @@ test('the node server signs a Fieldpanel receipt and refunds a non-200', async (
   } finally {
     await ctx.close();
   }
+});
+
+test('live mode signs mode live on production hosts and disables a bad config', async () => {
+  const db = createMemoryD1();
+  const liveEnv = { ZAPTOLL_PARTNER_MODE: 'live' };
+
+  const testHost = await call(db, '/v1/fieldpanel/customer-panel-test-120', {
+    method: 'POST',
+    body: panelBody(120),
+    headers: { authorization: (await issue(db, liveEnv)).authorization },
+    host: 'https://api.zaptoll.com',
+    env: { ZAPTOLL_PARTNER_MODE: 'test' },
+  });
+  assert.equal(testHost.status, 403);
+  assert.equal(testHost.json.error.code, 'partner_test_only');
+
+  for (const host of ['https://zaptoll.com', 'https://api.zaptoll.com', 'https://preview.zaptoll.test']) {
+    const key = await issue(db, liveEnv);
+    const mock = partnerFetch(200, { collected_by_fieldpanel_usd: 0, panel_size_drawn: 120 });
+    const paid = await call(db, '/v1/fieldpanel/customer-panel-test-120', {
+      method: 'POST',
+      body: panelBody(120),
+      headers: { authorization: key.authorization, 'idempotency-key': 'live-panel' },
+      env: liveEnv,
+      host,
+      fetchImpl: mock.fetchImpl,
+    });
+    assert.equal(paid.status, 200, host);
+    assert.equal(paid.json.mode, 'live');
+    assert.equal(paid.json.credits_charged, 5000);
+    assert.equal(await balance(db, key.authorization, liveEnv), 0);
+    const receipt = JSON.parse(mock.seen[0].headers['X-Zaptoll-Receipt']);
+    assert.equal(receipt.mode, 'live');
+    assert.equal(receipt.tool, 'customer_panel_test_120');
+    assert.equal(receipt.credits, 5000);
+    assert.equal(mock.seen[0].headers.Authorization, undefined);
+    assert.equal(mock.seen[0].headers['Idempotency-Key'], 'live-panel');
+    assert.equal(mock.seen[0].url, 'https://fieldpanel.test/v1/tests');
+    assert.equal(fieldpanelVerify({
+      rawBody: mock.seen[0].body,
+      receiptHeader: mock.seen[0].headers['X-Zaptoll-Receipt'],
+      signature: mock.seen[0].headers['X-Zaptoll-Signature'],
+      secret: SECRET,
+      nowMs: Date.now(),
+      expectedTool: 'customer_panel_test_120',
+      expectedCredits: 5000,
+      workerMode: 'live',
+    }), 200);
+    assert.equal(fieldpanelVerify({
+      rawBody: mock.seen[0].body,
+      receiptHeader: mock.seen[0].headers['X-Zaptoll-Receipt'],
+      signature: mock.seen[0].headers['X-Zaptoll-Signature'],
+      secret: SECRET,
+      nowMs: Date.now(),
+      expectedTool: 'customer_panel_test_120',
+      expectedCredits: 5000,
+      workerMode: 'sandbox',
+    }), 403);
+  }
+
+  const refundKey = await issue(db, liveEnv);
+  const rejected = partnerFetch(401, { error: 'stale' });
+  const refunded = await call(db, '/v1/fieldpanel/customer-panel-test-120', {
+    method: 'POST',
+    body: panelBody(120),
+    headers: { authorization: refundKey.authorization },
+    env: liveEnv,
+    host: 'https://zaptoll.com',
+    fetchImpl: rejected.fetchImpl,
+  });
+  assert.equal(refunded.status, 502);
+  assert.equal(refunded.json.error.credits_charged, 0);
+  assert.equal(await balance(db, refundKey.authorization, liveEnv), 5000);
+
+  const slipKey = await issue(db, liveEnv);
+  const slipBlocked = partnerFetch(200, { verdict: 'should-not-run' });
+  const slipOff = await call(db, '/v1/slipcheck', {
+    method: 'POST',
+    body: { image_base64: IMAGE },
+    headers: { authorization: slipKey.authorization },
+    env: liveEnv,
+    host: 'https://api.zaptoll.com',
+    fetchImpl: slipBlocked.fetchImpl,
+  });
+  assert.equal(slipOff.status, 403);
+  assert.equal(slipOff.json.error.code, 'slipcheck_not_live');
+  assert.equal(slipBlocked.seen.length, 0);
+  assert.equal(await balance(db, slipKey.authorization, liveEnv), 5000);
+
+  const slipLive = partnerFetch(403, { error: 'live' });
+  const slipOn = await call(db, '/v1/slipcheck', {
+    method: 'POST',
+    body: { image_base64: IMAGE },
+    headers: { authorization: slipKey.authorization },
+    env: { ...liveEnv, SLIPCHECK_LIVE: 'true' },
+    host: 'https://api.zaptoll.com',
+    fetchImpl: slipLive.fetchImpl,
+  });
+  assert.equal(slipOn.status, 502);
+  assert.equal(slipOn.json.error.credits_charged, 0);
+  assert.equal(await balance(db, slipKey.authorization, liveEnv), 5000);
+  const slipReceipt = JSON.parse(slipLive.seen[0].headers['X-Zaptoll-Receipt']);
+  assert.equal(slipReceipt.mode, 'live');
+  assert.equal(slipcheckVerify({
+    rawBody: slipLive.seen[0].body,
+    receiptHeader: slipLive.seen[0].headers['X-Zaptoll-Receipt'],
+    signature: slipLive.seen[0].headers['X-Zaptoll-Signature'],
+    secret: SECRET,
+    nowMs: Date.now(),
+  }), 403);
+
+  const brokenKey = await issue(db, liveEnv);
+  const brokenEnv = { ZAPTOLL_PARTNER_MODE: 'live', ZAPTOLL_SHARED_SECRET: '', FIELDPANEL_ORIGIN: '' };
+  const missing = await call(db, '/v1/fieldpanel/customer-panel-test-120', {
+    method: 'POST',
+    body: panelBody(120),
+    headers: { authorization: brokenKey.authorization },
+    env: brokenEnv,
+    host: 'https://zaptoll.com',
+    fetchImpl: partnerFetch(200, {}).fetchImpl,
+  });
+  assert.equal(missing.status, 403);
+  assert.equal(missing.json.error.code, 'partner_not_configured');
+  assert.equal(await balance(db, brokenKey.authorization, brokenEnv), 5000);
+
+  const badOrigin = await call(db, '/v1/fieldpanel/customer-panel-test-120', {
+    method: 'POST',
+    body: panelBody(120),
+    headers: { authorization: brokenKey.authorization },
+    env: { ZAPTOLL_PARTNER_MODE: 'live', FIELDPANEL_ORIGIN: 'http://fieldpanel.example' },
+    host: 'https://api.zaptoll.com',
+  });
+  assert.equal(badOrigin.status, 403);
+  assert.equal(badOrigin.json.error.code, 'partner_not_configured');
+  assert.equal(await balance(db, brokenKey.authorization, brokenEnv), 5000);
+
+  const wallet = await call(db, '/v1/wallet', {
+    headers: { authorization: brokenKey.authorization },
+    env: brokenEnv,
+    host: 'https://zaptoll.com',
+  });
+  assert.equal(wallet.status, 200);
+  assert.equal(wallet.json.balance_credits, 5000);
+
+  const pricing = await call(db, '/v1/pricing', { env: brokenEnv, host: 'https://zaptoll.com' });
+  assert.equal(pricing.status, 200);
+  const usage = await call(db, '/v1/usage', {
+    headers: { authorization: brokenKey.authorization },
+    env: brokenEnv,
+    host: 'https://api.zaptoll.com',
+  });
+  assert.equal(usage.status, 200);
+
+  const testMissing = await call(db, '/v1/slipcheck', {
+    method: 'POST',
+    body: { image_base64: IMAGE },
+    headers: { authorization: brokenKey.authorization },
+    env: { ZAPTOLL_PARTNER_MODE: 'test', ZAPTOLL_SHARED_SECRET: '' },
+    host: 'https://preview.zaptoll.test',
+  });
+  assert.equal(testMissing.status, 501);
+  assert.equal(testMissing.json.error.code, 'partner_not_configured');
 });

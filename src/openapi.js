@@ -31,7 +31,7 @@ function partnerPaths() {
     out[price.path] = {
       post: {
         summary: tool.title,
-        description: `${price.credits} credits ($${creditsToUsd(price.credits)}). TEST MODE ONLY: refused unless ZAPTOLL_PARTNER_MODE=test, and refused on zaptoll.com and api.zaptoll.com. ${price.summary} A non-200 from the partner is refunded.`,
+        description: `${price.credits} credits ($${creditsToUsd(price.credits)}). ZAPTOLL_PARTNER_MODE=test signs mode test and is refused on zaptoll.com and api.zaptoll.com. ZAPTOLL_PARTNER_MODE=live signs mode live and is allowed there. Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. ${price.summary} A non-200 from the partner is refunded.`,
         security: [{ bearer: [] }],
         responses: {
           '200': { description: 'Partner accepted the signed test receipt. Credits stay charged.' },

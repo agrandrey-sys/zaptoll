@@ -76,19 +76,42 @@ npx wrangler dev
 
 `--local` uses a SQLite file under `.wrangler/` and does not set `ZAPTOLL_ENV=production` unless you put that in `.dev.vars`. Omit `ZAPTOLL_ENV` there if you want the sandbox button.
 
-## Fieldpanel and Slipcheck (test mode only)
+## Fieldpanel and Slipcheck
 
-These four tools charge a key only when `ZAPTOLL_PARTNER_MODE=test` and the request host is not `zaptoll.com`, `api.zaptoll.com`, or `zaptoll.ai`. Do not set that variable on the production Worker `zaptoll`. Do not put the secret in `wrangler.jsonc` or in git.
+`ZAPTOLL_PARTNER_MODE=test` signs `mode:"test"` and refuses `zaptoll.com`, `www.zaptoll.com`, `api.zaptoll.com`, `zaptoll.ai`, `www.zaptoll.ai`, and `api.zaptoll.ai`. `ZAPTOLL_PARTNER_MODE=live` signs `mode:"live"` and allows those hosts. Do not put `ZAPTOLL_SHARED_SECRET` in `wrangler.jsonc` or in git. The committed `wrangler.jsonc` does not set partner mode, so a deploy of this repo alone does not turn the tools on.
 
-On a separate preview Worker (or in local `.dev.vars`, which wrangler does not upload):
+### Test mode (preview Worker or local `.dev.vars`)
 
 ```bash
 npx wrangler secret put ZAPTOLL_SHARED_SECRET
 ```
 
-Use the same secret name `ZAPTOLL_SHARED_SECRET` on the Fieldpanel Worker and the Slipcheck Worker. Also set plain vars (not secrets) `ZAPTOLL_PARTNER_MODE=test`, `FIELDPANEL_ORIGIN` (calls `{origin}/v1/tests`), and `SLIPCHECK_URL` (calls `{url}/v1/check`). Leave `ZAPTOLL_SANDBOX_TOPUP` as it is (`0` in production).
+Plain vars (not secrets): `ZAPTOLL_PARTNER_MODE=test`, `FIELDPANEL_ORIGIN` (calls `{origin}/v1/tests`), `SLIPCHECK_URL` (calls `{url}/v1/check`). Use the same secret name on the Fieldpanel Worker (`MODE=sandbox` there accepts a signed `mode:"test"` receipt). Leave `ZAPTOLL_SANDBOX_TOPUP` as it is (`0` when `ZAPTOLL_ENV=production`). A missing secret or origin in test mode is HTTP 501 and is not charged.
 
-Both services read header `X-Zaptoll-Receipt` as plain JSON `{receipt_id, credits, tool, mode:"test"}` and `X-Zaptoll-Signature` as `t=<unix>,v1=<hex>` over `{t}.{receipt_id}.{credits}.{tool}.{sha256 of the raw body}`. Slipcheck requires tool `slipcheck` and 30 credits; any other mode is 403, a bad or stale signature is 401, and the wrong credit count is 402. A non-200 from either service refunds the ZapToll charge. A fresh `receipt_id` is sent on every call.
+### Live mode (production Worker `zaptoll` only, and only when you choose to go live)
+
+This repository does not deploy and does not set these. Set them on Worker `zaptoll` yourself:
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `ZAPTOLL_PARTNER_MODE` | plain var | `live` |
+| `ZAPTOLL_SHARED_SECRET` | secret | same value as the Fieldpanel Worker. Never commit it |
+| `FIELDPANEL_ORIGIN` | plain var | live Fieldpanel origin only, no path. ZapToll calls `{origin}/v1/tests` |
+| `ZAPTOLL_ENV` | already in `wrangler.jsonc` | `production` (keeps sandbox top-up off) |
+
+Leave unset: `SLIPCHECK_LIVE`, `SLIPCHECK_URL`, `ZAPTOLL_SANDBOX_TOPUP`. Slipcheck stays disabled (HTTP 403, no charge) until its verifier accepts `mode:"live"` and you set `SLIPCHECK_LIVE=true` plus `SLIPCHECK_URL`.
+
+```bash
+npx wrangler secret put ZAPTOLL_SHARED_SECRET
+# then set the plain vars above on Worker zaptoll (dashboard or wrangler.jsonc vars for that deploy)
+npx wrangler deploy
+```
+
+On the Fieldpanel Worker at the same time: `MODE=live` and the same `ZAPTOLL_SHARED_SECRET`. That worker accepts only a signed `mode:"live"` receipt (5-minute window, single-use `receipt_id`, exact tool and credits).
+
+If `ZAPTOLL_SHARED_SECRET` or `FIELDPANEL_ORIGIN` is missing or not https, partner tools return HTTP 403 and are not charged. `stock_quote` and the other existing tools keep working.
+
+Both services read header `X-Zaptoll-Receipt` as plain JSON `{receipt_id, credits, tool, mode}` and `X-Zaptoll-Signature` as `t=<unix>,v1=<hex>` over `{t}.{receipt_id}.{credits}.{tool}.{sha256 of the raw body}`. Test mode sends `mode:"test"`. Live mode sends `mode:"live"`. A non-200 from either service refunds the ZapToll charge, including 401, 402, 403, 5xx, timeouts, and network errors. A fresh `receipt_id` is sent on every call. The caller `zt_live_` key is not forwarded.
 
 ## What stays on Node
 

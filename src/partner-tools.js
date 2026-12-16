@@ -2,7 +2,13 @@ import { HttpError } from './errors.js';
 import { PRICES } from './prices.js';
 
 /**
- * Test-mode calls to Fieldpanel and Slipcheck.
+ * Fieldpanel and Slipcheck partner calls.
+ *
+ * ZAPTOLL_PARTNER_MODE=test signs mode "test" and is refused on production hosts.
+ * ZAPTOLL_PARTNER_MODE=live signs mode "live" and is allowed on those hosts.
+ * Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. A missing secret
+ * or origin in live mode returns 403 and does not charge. Test mode still
+ * returns 501 for a missing secret or origin.
  *
  * Fieldpanel (src/payments.ts verifyPayment on cursor/fieldpanel-mvp-78b3):
  *   POST {FIELDPANEL_ORIGIN}/v1/tests
@@ -10,15 +16,19 @@ import { PRICES } from './prices.js';
  *   Header X-Zaptoll-Receipt: plain JSON {receipt_id, credits, tool, mode}.
  *   Header X-Zaptoll-Signature: t=<unix seconds>,v1=<lowercase hex>
  *   HMAC-SHA256 over `${t}.${receipt_id}.${credits}.${tool}.${sha256 hex of the raw body}`.
- *   mode "sandbox" would skip the signature. mode "test" does not, so the signature is required.
- *   Tool/credit mismatch is 402. A bad or stale signature (5 minutes) is 401.
+ *   At commit bbdc898, MODE=sandbox accepts a signed mode "test" receipt (unsigned
+ *   mode "sandbox" is still accepted there). MODE=live accepts only a signed
+ *   mode "live" receipt. Tool/credit mismatch is 402. A bad or stale signature
+ *   (5 minutes) or a replayed receipt_id is rejected. HMAC format is unchanged.
  *
  * Slipcheck (src/pay.ts authorizeFieldpanel at commit d549c17) uses the same
  *   receipt shape. POST {SLIPCHECK_URL}/v1/check. The body is the image JSON.
- *   X-Zaptoll-Receipt is plain JSON {receipt_id, credits:30, tool:"slipcheck", mode:"test"}.
- *   X-Zaptoll-Signature is t=,v1= over the raw body hash. mode other than "test"
- *   is 403. A bad or stale signature is 401. credits other than 30, or a reused
- *   receipt_id, is 402. The older base64url receipt is no longer what we send.
+ *   X-Zaptoll-Receipt is plain JSON {receipt_id, credits:30, tool:"slipcheck", mode}.
+ *   X-Zaptoll-Signature is t=,v1= over the raw body hash. That verifier accepts
+ *   only mode "test" (anything else is 403). A bad or stale signature is 401.
+ *   credits other than 30, or a reused receipt_id, is 402. The older base64url
+ *   receipt is no longer what we send. Live mode therefore leaves Slipcheck off
+ *   unless SLIPCHECK_LIVE=true, and then still signs mode "live".
  *
  * The shared secret is read from ZAPTOLL_SHARED_SECRET. The caller's API key is never forwarded.
  */
@@ -126,7 +136,7 @@ function panelTool(name, priceKey, personas, usd) {
     service: 'fieldpanel',
     personas,
     title: `Synthetic customer panel, ${personas} personas (test mode)`,
-    summary: `TEST MODE ONLY. Synthetic reactions from ${personas} personas. ZapToll charges ${PRICES[priceKey].credits} credits ($${usd}), then POSTs your test JSON to Fieldpanel with a signed test receipt in X-Zaptoll-Receipt. Fieldpanel does not collect the money. Any non-200 is refunded. Not real shoppers and not a live charge. Headline pairs are the only measured domain.`,
+    summary: `Synthetic reactions from ${personas} personas. ZapToll charges ${PRICES[priceKey].credits} credits ($${usd}), then POSTs your JSON to Fieldpanel with a signed receipt in X-Zaptoll-Receipt. Test mode signs mode test. Live mode signs mode live. Fieldpanel does not collect the money. Any non-200 is refunded. Not real shoppers. Headline pairs are the only measured domain.`,
     inputProperties: panelSchema(personas),
     required: ['stimulus_type', 'audience', 'variants'],
   };
@@ -144,7 +154,7 @@ export const PARTNER_TOOLS = [
     service: 'slipcheck',
     personas: null,
     title: 'Fake receipt check (test mode)',
-    summary: 'TEST MODE ONLY. One receipt image check for 30 credits ($0.03). Send image_base64 (max 8 MB), optional kind (receipt or refund_photo), and an optional purchase record. Images over 8 MB are rejected before any charge. Any non-200 from Slipcheck is refunded. A test signal, not proof a receipt is real.',
+    summary: 'One receipt image check for 30 credits ($0.03). Send image_base64 (max 8 MB), optional kind (receipt or refund_photo), and an optional purchase record. Images over 8 MB are rejected before any charge. Any non-200 from Slipcheck is refunded. Stays off in live mode unless SLIPCHECK_LIVE=true. A signal, not proof a receipt is real.',
     inputProperties: {
       image_base64: {
         type: 'string',
@@ -172,6 +182,10 @@ export const PARTNER_TOOLS = [
 export const PARTNER_BY_NAME = new Map(PARTNER_TOOLS.map((tool) => [tool.name, tool]));
 export const PARTNER_BY_PATH = new Map(PARTNER_TOOLS.map((tool) => [PRICES[tool.priceKey].path, tool]));
 
+function truthy(value) {
+  return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());
+}
+
 export function partnerConfigFromEnv(env = {}) {
   const requested = String(env.ZAPTOLL_PARTNER_MODE || '').trim().toLowerCase();
   let timeoutMs = null;
@@ -180,10 +194,11 @@ export function partnerConfigFromEnv(env = {}) {
     if (Number.isInteger(n) && n >= 20 && n <= 120_000) timeoutMs = n;
   }
   return {
-    mode: requested === 'test' ? 'test' : 'off',
+    mode: requested === 'test' || requested === 'live' ? requested : 'off',
     secret: typeof env.ZAPTOLL_SHARED_SECRET === 'string' ? env.ZAPTOLL_SHARED_SECRET : '',
     fieldpanelOrigin: String(env.FIELDPANEL_ORIGIN || '').trim(),
     slipcheckUrl: String(env.SLIPCHECK_URL || '').trim(),
+    slipcheckLive: truthy(env.SLIPCHECK_LIVE),
     timeoutMs,
   };
 }
@@ -192,12 +207,15 @@ export function hostnameOf(hostHeader) {
   return String(hostHeader || '').split(':')[0].trim().toLowerCase();
 }
 
-export function assertPartnerCallable(partner, hostname) {
-  if (!partner || partner.mode !== 'test') {
-    throw new HttpError(403, 'partner_test_only', 'Fieldpanel and Slipcheck run only when ZAPTOLL_PARTNER_MODE=test. This call was not charged.');
+export function assertPartnerCallable(partner, hostname, tool) {
+  if (!partner || (partner.mode !== 'test' && partner.mode !== 'live')) {
+    throw new HttpError(403, 'partner_test_only', 'Fieldpanel and Slipcheck run only when ZAPTOLL_PARTNER_MODE is test or live. This call was not charged.');
   }
-  if (LIVE_HOSTS.has(hostnameOf(hostname))) {
-    throw new HttpError(403, 'partner_test_only', 'Fieldpanel and Slipcheck are not callable on the production host. Use a preview worker or a local server with ZAPTOLL_PARTNER_MODE=test. This call was not charged.');
+  if (partner.mode === 'test' && LIVE_HOSTS.has(hostnameOf(hostname))) {
+    throw new HttpError(403, 'partner_test_only', 'Fieldpanel and Slipcheck are not callable on the production host while ZAPTOLL_PARTNER_MODE=test. This call was not charged.');
+  }
+  if (partner.mode === 'live' && tool?.service === 'slipcheck' && !partner.slipcheckLive) {
+    throw new HttpError(403, 'slipcheck_not_live', 'Slipcheck stays off while ZAPTOLL_PARTNER_MODE=live unless SLIPCHECK_LIVE=true. This call was not charged.');
   }
 }
 
@@ -369,23 +387,31 @@ function upstreamUrl(partner, tool) {
 }
 
 export function partnerPreflight(partner, hostname, tool) {
-  assertPartnerCallable(partner, hostname);
-  return upstreamUrl(partner, tool);
+  assertPartnerCallable(partner, hostname, tool);
+  try {
+    return upstreamUrl(partner, tool);
+  } catch (err) {
+    if (partner?.mode === 'live') {
+      throw new HttpError(403, 'partner_not_configured', 'Partner tools are off until the live origin and ZAPTOLL_SHARED_SECRET are set. This call was not charged.');
+    }
+    throw err;
+  }
 }
 
 function partnerError(status, code, message) {
   throw new HttpError(status, code, message, { refund: true });
 }
 
-async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey }) {
+async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey, partnerMode }) {
   const raw = JSON.stringify(input);
   const bodyHash = await sha256HexBytes(textEncoder.encode(raw));
   const timestampSec = Math.floor(nowMs / 1000);
+  const receiptMode = partnerMode === 'live' ? 'live' : 'test';
   const receipt = {
     receipt_id: receiptId,
     credits: PRICES[tool.priceKey].credits,
     tool: tool.name,
-    mode: 'test',
+    mode: receiptMode,
   };
   const payload = `${timestampSec}.${receipt.receipt_id}.${receipt.credits}.${receipt.tool}.${bodyHash}`;
   const headers = {
@@ -400,7 +426,15 @@ async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, ide
 export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey = null }) {
   const url = upstreamUrl(partner, tool);
   const timeoutMs = partner.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
-  const signed = await signedReceiptHeaders({ input, receiptId, tool, secret: partner.secret, nowMs, idempotencyKey });
+  const signed = await signedReceiptHeaders({
+    input,
+    receiptId,
+    tool,
+    secret: partner.secret,
+    nowMs,
+    idempotencyKey,
+    partnerMode: partner.mode,
+  });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
@@ -434,7 +468,7 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
     object: 'partner_result',
     service: tool.service,
     tool: tool.name,
-    mode: 'test',
+    mode: partner.mode === 'live' ? 'live' : 'test',
     receipt_id: receiptId,
     partner_status: 200,
     result,
@@ -444,7 +478,7 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
 export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }) {
   return PARTNER_TOOLS.map((tool) => {
     const credits = PRICES[tool.priceKey].credits;
-    const testNote = 'TEST MODE ONLY: refused unless ZAPTOLL_PARTNER_MODE=test, and refused on zaptoll.com and api.zaptoll.com even then. Nothing is charged on that refusal. The caller API key is not forwarded.';
+    const testNote = 'Runs when ZAPTOLL_PARTNER_MODE is test or live. Test mode is refused on zaptoll.com and api.zaptoll.com. Live mode signs a mode live receipt and is allowed on those hosts. Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. A missing live origin or secret returns 403 and does not charge. The caller API key is not forwarded.';
     return {
       name: tool.name,
       title: tool.title,
@@ -465,12 +499,12 @@ export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }
       outputSchema: {
         type: 'object',
         additionalProperties: false,
-        description: 'Partner result plus the price and remaining balance. mode is test.',
+        description: 'Partner result plus the price and remaining balance. mode is test or live.',
         properties: {
           object: { type: 'string', enum: ['partner_result'], description: 'Always partner_result.', examples: ['partner_result'] },
           service: { type: 'string', enum: [tool.service], description: 'Upstream service that accepted the receipt.', examples: [tool.service] },
           tool: { type: 'string', enum: [tool.name], description: 'Tool name on the receipt.', examples: [tool.name] },
-          mode: { type: 'string', enum: ['test'], description: 'Always test. Live mode is not enabled.', examples: ['test'] },
+          mode: { type: 'string', enum: ['test', 'live'], description: 'test when ZAPTOLL_PARTNER_MODE=test, live when it is live.', examples: ['test', 'live'] },
           receipt_id: { type: 'string', description: 'Fresh receipt id for this call. Slipcheck treats the same id as single-use.', examples: ['rcpt_01J'] },
           partner_status: { type: 'integer', enum: [200], description: 'Upstream HTTP status. Non-200 calls are refunded and do not return this object.', examples: [200] },
           result: { type: 'object', description: 'JSON body from the partner. Fieldpanel reports collected_by_fieldpanel_usd 0.', examples: [{ collected_by_fieldpanel_usd: 0 }] },
