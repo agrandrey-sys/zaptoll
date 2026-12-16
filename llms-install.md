@@ -62,6 +62,10 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `zip_housing_trends`: 5 credits. FHFA price index plus Census value and rent trends for a ZIP.
 - `page_read`: 2 credits. Cheapest page text as Markdown; respects robots.txt.
 - `token_verdict`: 20 credits. Pre-trade risk grade A to F for a crypto token or wallet (Solana, Ethereum, Base, BSC, Arbitrum, Polygon). A risk signal, not advice. Also payable without a key over x402 ($0.02 USDC on Base or Solana, whichever the 402 response lists) at https://zaptoll.com/x402/token-verdict.
+- `customer_panel_test_120`: 5,000 credits ($5). TEST MODE ONLY. 120 synthetic personas. Not callable on zaptoll.com.
+- `customer_panel_test_360`: 12,000 credits ($12). TEST MODE ONLY. 360 synthetic personas.
+- `customer_panel_test_960`: 25,000 credits ($25). TEST MODE ONLY. 960 synthetic personas.
+- `slipcheck`: 30 credits ($0.03). TEST MODE ONLY. One receipt-text check.
 - `wallet_balance`: free.
 
 Failed upstream calls are refunded. When credits run out the server answers 402 and charges nothing. Top up by card or with USDC on Solana: https://zaptoll.com/docs

@@ -1,6 +1,6 @@
 # ZapToll
 
-**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 live pay-per-call data tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web, plus 4 test-mode partner tools (Fieldpanel panels and Slipcheck).** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card. The partner tools do not run on zaptoll.com.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -46,6 +46,10 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
 | `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
 | `token_verdict` | 20 credits ($0.02) | Pre-trade risk grade A to F for a Solana or EVM token or wallet, with plain reasons and a list of checks that could not run. A risk signal, not financial advice or a guarantee |
+| `customer_panel_test_120` | 5,000 credits ($5) | TEST MODE ONLY. Synthetic customer panel of 120 personas. Charged only when Fieldpanel accepts the signed test receipt |
+| `customer_panel_test_360` | 12,000 credits ($12) | TEST MODE ONLY. Synthetic customer panel of 360 personas. Same receipt rule |
+| `customer_panel_test_960` | 25,000 credits ($25) | TEST MODE ONLY. Synthetic customer panel of 960 personas. Same receipt rule |
+| `slipcheck` | 30 credits ($0.03) | TEST MODE ONLY. One receipt-text check. 30 credits is inside the $0.02–$0.05 band |
 | `wallet_balance` | free | Read the credit balance of your key |
 
 All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, FHFA, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
@@ -259,6 +263,8 @@ From a checkout, drop this into Cursor or Claude Desktop (`mcp.json`). Paths can
 Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`, `page_screenshot`, `pdf_extract`, `property_lookup`, and `wallet_balance` (free). The same file is `npm run mcp`. A copy lives at `mcp/example.json`.
 
 ## Environment
+
+Fieldpanel and Slipcheck (1.6.0, test mode only): set `ZAPTOLL_PARTNER_MODE=test` on a worker that is not serving zaptoll.com or api.zaptoll.com. Set secret `ZAPTOLL_SHARED_SECRET` (same value on the Fieldpanel and Slipcheck workers; never commit it). Set `FIELDPANEL_RECEIPT_URL` and `SLIPCHECK_RECEIPT_URL` to the https receipt endpoints from each service. Leave all three unset on the production Worker `zaptoll`. Sandbox top-up is unchanged.
 
 token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_PAY_TO_BASE` (optional 0x address that receives Base USDC; turns on the Base option), `X402_SOLANA` (`auto` by default: offer Solana only once the payTo USDC token account exists; `on`/`off` force it), `X402_FACILITATOR_URL` (default PayAI), `X402_ENABLED` (default on), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
 

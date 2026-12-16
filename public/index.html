@@ -77,7 +77,7 @@
       </div>
       <p class="devline"><span>For developers, one line gets your agent a key:</span> <code>curl -s -X POST https://zaptoll.com/v1/keys</code></p>
       <ul class="proof">
-        <li><strong>26</strong> live tools</li>
+        <li><strong>30</strong> tools</li>
         <li><strong>1</strong> key and one balance</li>
         <li>from <strong>$0.003</strong> a call</li>
         <li>most calls <strong>under 2.5 s</strong> in our tests</li>
@@ -210,8 +210,8 @@
 
     <section id="capabilities" class="section">
       <div class="section-head">
-        <h2>Twenty-six tools, one key</h2>
-        <p>Each has a menu card with what to send, a real sample answer and the price. <a href="/capabilities">See all capabilities</a>.</p>
+        <h2>Thirty tools, one key</h2>
+        <p>Twenty-six are live data tools. Four more (Fieldpanel panels and Slipcheck) are test mode only and stay off on zaptoll.com. Each has a menu card with what to send, a sample answer and the price. <a href="/capabilities">See all capabilities</a>.</p>
       </div>
       <div class="cap-tiles">
         <a class="cap-tile cap-hot-tile" href="/capabilities#insider_trades"><strong>Insider trades</strong><span>$0.010</span><em>Who bought or sold, from SEC Form 4</em></a>
@@ -239,6 +239,10 @@
         <a class="cap-tile" href="/capabilities#zip_housing_trends"><strong>ZIP housing trends</strong><span>$0.005</span><em>Price index, values and rents</em></a>
         <a class="cap-tile" href="/capabilities#page_read"><strong>Page text</strong><span>$0.002</span><em>Cheapest read, obeys robots.txt</em></a>
         <a class="cap-tile" href="/capabilities#token_verdict"><strong>Token verdict</strong><span>$0.020</span><em>Pre-trade risk grade, not advice</em></a>
+        <a class="cap-tile" href="/capabilities#customer_panel_test_120"><strong>Panel 120 (test)</strong><span>$5.000</span><em>Synthetic customers, test mode only</em></a>
+        <a class="cap-tile" href="/capabilities#customer_panel_test_360"><strong>Panel 360 (test)</strong><span>$12.000</span><em>Synthetic customers, test mode only</em></a>
+        <a class="cap-tile" href="/capabilities#customer_panel_test_960"><strong>Panel 960 (test)</strong><span>$25.000</span><em>Synthetic customers, test mode only</em></a>
+        <a class="cap-tile" href="/capabilities#slipcheck"><strong>Receipt check (test)</strong><span>$0.030</span><em>One receipt, test mode only</em></a>
         <a class="cap-tile" href="/capabilities#wallet_balance"><strong>Balance check</strong><span>free</span><em>What your key has left</em></a>
       </div>
       <p class="hint">Why one key: the search APIs we compared (Tavily, Exa, You.com, Keenable) focus on web search and page content. ZapToll puts markets, insider trades, company financials, filings, economic data, property risk, insurance estimates, PDFs, screenshots and the web behind one key and one balance. For high-volume web search alone, some search APIs cost less per search. <a href="/capabilities#compare">See the honest comparison</a>.</p>
@@ -478,6 +482,30 @@
           <p class="amount"><span>20</span> credits</p>
           <p class="usd-line">$0.020</p>
           <p>Pre-trade risk grade (A to F) for a Solana or EVM token or wallet, with plain reasons. A risk signal, not advice.</p>
+        </article>
+        <article>
+          <p class="tool">POST /v1/fieldpanel/customer-panel-test-120</p>
+          <p class="amount"><span>5000</span> credits</p>
+          <p class="usd-line">$5.000</p>
+          <p>TEST MODE ONLY. Synthetic panel of 120 personas. Charged only when Fieldpanel accepts the signed test receipt.</p>
+        </article>
+        <article>
+          <p class="tool">POST /v1/fieldpanel/customer-panel-test-360</p>
+          <p class="amount"><span>12000</span> credits</p>
+          <p class="usd-line">$12.000</p>
+          <p>TEST MODE ONLY. Synthetic panel of 360 personas. Charged only when Fieldpanel accepts the signed test receipt.</p>
+        </article>
+        <article>
+          <p class="tool">POST /v1/fieldpanel/customer-panel-test-960</p>
+          <p class="amount"><span>25000</span> credits</p>
+          <p class="usd-line">$25.000</p>
+          <p>TEST MODE ONLY. Synthetic panel of 960 personas. Charged only when Fieldpanel accepts the signed test receipt.</p>
+        </article>
+        <article>
+          <p class="tool">POST /v1/slipcheck</p>
+          <p class="amount"><span>30</span> credits</p>
+          <p class="usd-line">$0.030</p>
+          <p>TEST MODE ONLY. One receipt check. Charged only when Slipcheck accepts the signed test receipt.</p>
         </article>
       </div>
     </section>

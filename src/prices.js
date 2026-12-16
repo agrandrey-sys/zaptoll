@@ -77,6 +77,10 @@ export const PRICES = {
   zipHousingTrends: { id: 'housing.zip_trends', method: 'GET', path: '/v1/housing/zip-trends', credits: 5, summary: 'Home price index changes (FHFA) and 5- and 10-year home value and rent trends (Census) for a ZIP code.' },
   pageRead: { id: 'web.page', method: 'GET', path: '/v1/web/page', credits: 2, summary: 'Cheapest page reader: clean text and Markdown from a public URL, obeying robots.txt.' },
   tokenVerdict: { id: 'crypto.verdict', method: 'GET', path: '/v1/crypto/token-verdict', credits: 20, summary: 'Pre-trade risk grade (A to F) for a Solana or EVM token or wallet, with plain reasons. A risk signal, not advice.' },
+  customerPanel120: { id: 'fieldpanel.panel_120', method: 'POST', path: '/v1/fieldpanel/customer-panel-test-120', credits: 5000, summary: 'TEST MODE ONLY. Synthetic customer panel of 120 personas. Charged only when Fieldpanel accepts the signed test receipt; any other result is refunded.' },
+  customerPanel360: { id: 'fieldpanel.panel_360', method: 'POST', path: '/v1/fieldpanel/customer-panel-test-360', credits: 12000, summary: 'TEST MODE ONLY. Synthetic customer panel of 360 personas. Charged only when Fieldpanel accepts the signed test receipt; any other result is refunded.' },
+  customerPanel960: { id: 'fieldpanel.panel_960', method: 'POST', path: '/v1/fieldpanel/customer-panel-test-960', credits: 25000, summary: 'TEST MODE ONLY. Synthetic customer panel of 960 personas. Charged only when Fieldpanel accepts the signed test receipt; any other result is refunded.' },
+  slipcheck: { id: 'slipcheck.check', method: 'POST', path: '/v1/slipcheck', credits: 30, summary: 'TEST MODE ONLY. One fake-receipt check at 30 credits ($0.03). Charged only when Slipcheck accepts the signed test receipt; any other result is refunded.' },
 };
 
 export const MAX_GRANT_CREDITS = 10_000_000;

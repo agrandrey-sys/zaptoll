@@ -1,6 +1,6 @@
 {
   "name": "zaptoll",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "description": "ZapToll (zaptoll.com / zaptoll.ai) — pay-per-call micro-credits for AI agents. One API key, one balance, no monthly minimum.",
   "type": "module",

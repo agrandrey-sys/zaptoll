@@ -15,6 +15,7 @@ import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
 import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
+import { PARTNER_BY_NAME, PARTNER_BY_PATH, parsePartnerInput, partnerConfigFromEnv, partnerPreflight, runPartnerTool } from './partner-tools.js';
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
 import { MCP_TOOLS } from './mcp-tools.js';
@@ -87,6 +88,7 @@ function configFromEnv(env) {
     x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
     metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),
+    partner: partnerConfigFromEnv(env),
   };
 }
 
@@ -444,6 +446,23 @@ async function handleMcp(request, ctx) {
           method: 'GET',
           hash: await fingerprintHash(query),
         }, () => propertyLookup(query, ctx.deps.fetchImpl, ctx.config));
+      } else if (PARTNER_BY_NAME.has(name)) {
+        const tool = PARTNER_BY_NAME.get(name);
+        const input = parsePartnerInput(tool, args);
+        const price = PRICES[tool.priceKey];
+        partnerPreflight(ctx.config.partner, new URL(request.url).hostname, tool);
+        result = await metered(callCtx, {
+          credits: price.credits,
+          endpoint: price.path,
+          method: 'POST',
+          hash: await fingerprintHash({ tool: name, ...input }),
+        }, () => runPartnerTool({
+          tool,
+          input,
+          partner: ctx.config.partner,
+          fetchImpl: ctx.deps.fetchImpl,
+          receiptId: newEdgeId('rcpt'),
+        }));
       } else if (DATA_TOOL_MAP.has(name)) {
         const tool = DATA_TOOL_MAP.get(name);
         const query = tool.parse(args);
@@ -795,6 +814,28 @@ export async function handleRequest(request, env = {}, deps = {}) {
         method: 'POST',
         hash: await fingerprintHash(opts),
       }, () => extractPdfText(opts, env, ctx.deps));
+      return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
+    }
+    const partnerTool = request.method === 'POST' ? PARTNER_BY_PATH.get(url.pathname) : null;
+    if (partnerTool) {
+      const key = await requireKey(request, billing, config);
+      const input = parsePartnerInput(partnerTool, body || {});
+      const price = PRICES[partnerTool.priceKey];
+      partnerPreflight(config.partner, url.hostname, partnerTool);
+      const result = await metered({
+        key, billing, requestId, idempotencyKey: readIdempotency(request),
+      }, {
+        credits: price.credits,
+        endpoint: price.path,
+        method: 'POST',
+        hash: await fingerprintHash({ tool: partnerTool.name, ...input }),
+      }, () => runPartnerTool({
+        tool: partnerTool,
+        input,
+        partner: config.partner,
+        fetchImpl,
+        receiptId: newEdgeId('rcpt'),
+      }));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/property/lookup') {

@@ -76,6 +76,20 @@ npx wrangler dev
 
 `--local` uses a SQLite file under `.wrangler/` and does not set `ZAPTOLL_ENV=production` unless you put that in `.dev.vars`. Omit `ZAPTOLL_ENV` there if you want the sandbox button.
 
+## Fieldpanel and Slipcheck (test mode only)
+
+These four tools charge a key only when `ZAPTOLL_PARTNER_MODE=test` and the request host is not `zaptoll.com`, `api.zaptoll.com`, or `zaptoll.ai`. Do not set that variable on the production Worker `zaptoll`. Do not put the secret in `wrangler.jsonc` or in git.
+
+On a separate preview Worker (or in local `.dev.vars`, which wrangler does not upload):
+
+```bash
+npx wrangler secret put ZAPTOLL_SHARED_SECRET
+```
+
+Use the same secret name `ZAPTOLL_SHARED_SECRET` on the Fieldpanel Worker and the Slipcheck Worker. ZapToll signs receipts with it. Those services verify the header `X-Zaptoll-Signature`. Also set plain vars (not secrets) `ZAPTOLL_PARTNER_MODE=test`, `FIELDPANEL_RECEIPT_URL`, and `SLIPCHECK_RECEIPT_URL` to the https endpoints in each service's `docs/GO-LIVE.md`. Leave `ZAPTOLL_SANDBOX_TOPUP` as it is (`0` in production).
+
+A non-200 from either service, including 401, 402, 5xx, and timeouts, refunds the ZapToll charge. A 200 keeps it. The receipt `mode` is `test`.
+
 ## What stays on Node
 
 `npm start` is still the Node 22 server on port 8787 with `./data/zaptoll.sqlite`. `npm test` runs those tests and the Worker tests. The Worker tests drive `handleRequest` against an in-memory D1 mock that executes `migrations/0001_init.sql` on Node's `node:sqlite`, so the production SQL is what the tests run.

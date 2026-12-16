@@ -11,6 +11,7 @@ import { cryptoPulse } from './market.js';
 import { parseSearchArgs, webSearch } from './search.js';
 import { parseTickers, stockQuotes } from './quotes.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
+import { PARTNER_BY_PATH, parsePartnerInput, partnerPreflight, runPartnerTool } from './partner-tools.js';
 import { renderSite } from './site.js';
 import { createProviders, providerStatus } from './providers.js';
 import { createRateLimiter } from './ratelimit.js';
@@ -514,6 +515,35 @@ export function createApp(overrides = {}) {
         send(result.status, result.body, result.headers);
         return;
       }
+      const partnerTool = req.method === 'POST' ? PARTNER_BY_PATH.get(pathName) : null;
+      if (partnerTool) {
+        const key = requireKey();
+        const input = parsePartnerInput(partnerTool, json || {});
+        const price = PRICES[partnerTool.priceKey];
+        const host = String(req.headers.host || '').split(':')[0];
+        partnerPreflight(config.partner, host, partnerTool);
+        const result = await billing.run({
+          key,
+          requestId,
+          idempotencyKey: readIdempotency(req),
+          spec: {
+            credits: price.credits,
+            endpoint: price.path,
+            method: 'POST',
+            fingerprint: { tool: partnerTool.name, ...input },
+          },
+          exec: () => runPartnerTool({
+            tool: partnerTool,
+            input,
+            partner: config.partner,
+            fetchImpl: upstreamFetch,
+            receiptId: newId('rcpt'),
+          }),
+        });
+        send(result.status, result.body, result.headers);
+        return;
+      }
+
       if (req.method === 'POST' && pathName === '/v1/_test/ping') {
         if (!config.testMode) throw new HttpError(404, 'not_found', 'No such endpoint.');
         const key = requireKey();

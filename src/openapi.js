@@ -2,6 +2,7 @@ import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument } from './price
 import { VERSION } from './version.js';
 import { DATA_TOOLS } from './data-tools.js';
 import { dataToolDefs } from './mcp-data-tools.js';
+import { PARTNER_TOOLS } from './partner-tools.js';
 
 function dataToolPaths() {
   const defs = new Map(dataToolDefs({ priceLabel: (c) => c + ' credits', billed: {}, authNote: '', balanceNote: '' }).map((d) => [d.name, d]));
@@ -17,6 +18,30 @@ function dataToolPaths() {
         security: [{ bearer: [] }],
         parameters: Object.entries(def.inputSchema.properties).map(([name, schema]) => ({ name, in: 'query', required: required.has(name), schema: { type: schema.type, examples: schema.examples }, description: schema.description })),
         responses: { '200': { description: 'Result, credits charged, and remaining balance' }, '400': { description: 'Invalid input (not charged)' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No match or no coverage (not charged)' }, '502': { description: 'Upstream failed (refunded)' } },
+      },
+    };
+  }
+  return out;
+}
+
+function partnerPaths() {
+  const out = {};
+  for (const tool of PARTNER_TOOLS) {
+    const price = PRICES[tool.priceKey];
+    out[price.path] = {
+      post: {
+        summary: tool.title,
+        description: `${price.credits} credits ($${creditsToUsd(price.credits)}). TEST MODE ONLY: refused unless ZAPTOLL_PARTNER_MODE=test, and refused on zaptoll.com and api.zaptoll.com. ${price.summary} A non-200 from the partner is refunded.`,
+        security: [{ bearer: [] }],
+        responses: {
+          '200': { description: 'Partner accepted the signed test receipt. Credits stay charged.' },
+          '400': { description: 'Invalid input (not charged)' },
+          '402': { description: 'Insufficient credits (not charged)' },
+          '403': { description: 'Test mode is off, or this is a production host (not charged)' },
+          '501': { description: 'Shared secret or partner URL is not set (not charged)' },
+          '502': { description: 'Partner returned a non-200 or could not be reached (refunded)' },
+          '504': { description: 'Partner timed out (refunded)' },
+        },
       },
     };
   }
@@ -213,6 +238,7 @@ export function buildOpenAPI(starterCredits) {
       '/v1/billing/usdc/webhook': {
         post: { summary: 'USDC deposit webhook. Verifies X-Zaptoll-Signature with USDC_WEBHOOK_SECRET. The same solana:<signature> id the built-in watcher uses, so a replay does not double-credit.' },
       },
+      ...partnerPaths(),
     },
     'x-zaptoll-credit-value-usd': CREDIT_VALUE_USD,
   };
