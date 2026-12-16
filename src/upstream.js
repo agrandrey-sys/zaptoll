@@ -35,6 +35,7 @@ export const UPSTREAM_HOSTS = new Set([
   'arbitrum-one-rpc.publicnode.com',
   'polygon-bor-rpc.publicnode.com',
   'facilitator.payai.network',
+  'api.cdp.coinbase.com',
   // Optional private EVM RPCs (free-tier keys), used only when set as secrets.
   'eth-mainnet.g.alchemy.com',
   'base-mainnet.g.alchemy.com',

@@ -1,3 +1,4 @@
+import { CdpKeyError, cdpJwt } from './cdp-auth.js';
 import { HttpError } from './errors.js';
 import { UPSTREAM_HOSTS } from './upstream.js';
 import { DEFAULT_SOLANA_RPC, logVerdict, parseTokenVerdictArgs, tokenVerdictTool, VERDICT_DISCLAIMER } from './token-verdict.js';
@@ -9,7 +10,10 @@ import { DEFAULT_SOLANA_RPC, logVerdict, parseTokenVerdictArgs, tokenVerdictTool
  * Flow: validate input (free) -> 402 with requirements -> client retries with a signed payment ->
  * facilitator /verify -> run the verdict -> facilitator /settle -> 200 with PAYMENT-RESPONSE.
  * If verify or settle fails, no data is returned and nothing is charged.
- * Facilitator: PayAI (no signup). Bazaar/discovery extensions are deliberately NOT sent.
+ * Facilitator: Coinbase CDP (https://api.cdp.coinbase.com/platform/v2/x402) when CDP_API_KEY_ID and
+ * CDP_API_KEY_SECRET are set and the secret can sign a request JWT. Otherwise PayAI, unchanged.
+ * CDP responses carry the Bazaar discovery extension so a settled payment can be listed.
+ * PayAI responses omit it, so a client that echoes extensions still sends PayAI the body it gets today.
  */
 
 export const X402_PATH = '/x402/token-verdict';
@@ -19,10 +23,101 @@ export const SOLANA_CAIP2 = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 export const USDC_BASE = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 export const BASE_CAIP2 = 'eip155:8453';
 const DEFAULT_FEE_PAYER = 'CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww';
-const DESCRIPTION = 'ZapToll token_verdict: pre-trade risk grade (A-F) for a Solana or EVM token or wallet. Risk signal only, not financial advice.';
+export const PAYAI_FACILITATOR_URL = 'https://facilitator.payai.network';
+export const CDP_FACILITATOR_URL = 'https://api.cdp.coinbase.com/platform/v2/x402';
+const DESCRIPTION = 'ZapToll token risk check: a pre-trade risk grade from A to F for one Solana or EVM token or wallet, with the checks behind the grade. A risk signal only, not financial advice or a buy or sell recommendation.';
+const SERVICE_NAME = 'ZapToll';
+const SERVICE_TAGS = ['crypto', 'token-risk', 'solana'];
+const ICON_URL = 'https://zaptoll.com/icon.png';
+const EXAMPLE_ADDRESS = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
 
-let feePayerCache = { value: null, at: 0 };
+let feePayerCache = { key: '', value: null, versions: null, at: 0 };
 let solanaReadyCache = { key: '', value: false, at: 0 };
+
+/** Bazaar discovery extension (x402 v2). `info` validates against `schema`. Description stays under 500 characters. */
+export function bazaarDiscoveryExtension() {
+  return {
+    info: {
+      input: {
+        type: 'http',
+        method: 'GET',
+        queryParams: { address: EXAMPLE_ADDRESS, chain: 'solana' },
+      },
+      output: {
+        type: 'json',
+        example: {
+          grade: 'A',
+          score: 90,
+          verdict: 'low risk',
+          confidence: 'high',
+          summary: 'Grade A (90/100, low risk) for this token. No red flags in the checks we could run.',
+          reasons: [],
+          checks: [{ id: 'mint_authority', status: 'pass', detail: 'Mint authority is revoked.' }],
+          disclaimer: VERDICT_DISCLAIMER,
+        },
+      },
+    },
+    schema: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        input: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', const: 'http' },
+            method: { type: 'string', enum: ['GET', 'HEAD', 'DELETE'] },
+            queryParams: {
+              type: 'object',
+              properties: {
+                address: { type: 'string', description: 'Solana token mint or wallet (base58), or an EVM 0x token or wallet address.' },
+                chain: { type: 'string', description: 'solana, ethereum, base, bsc, arbitrum, or polygon. Defaults from the address.' },
+                kind: { type: 'string', description: 'auto, token, or wallet. Default auto.' },
+              },
+              required: ['address'],
+            },
+          },
+          required: ['type', 'method'],
+          additionalProperties: false,
+        },
+        output: {
+          type: 'object',
+          properties: {
+            type: { type: 'string' },
+            example: { type: 'object' },
+          },
+          required: ['type'],
+        },
+      },
+      required: ['input'],
+    },
+  };
+}
+
+export function resourceInfo(resourceUrl, { discover = false } = {}) {
+  const resource = { url: resourceUrl, description: DESCRIPTION, mimeType: 'application/json' };
+  if (discover) {
+    resource.serviceName = SERVICE_NAME;
+    resource.tags = SERVICE_TAGS;
+    resource.iconUrl = ICON_URL;
+  }
+  return resource;
+}
+
+/** CDP when both secrets are set and the secret can sign. Otherwise PayAI, including a secret that cannot sign. */
+export async function resolveFacilitator(config) {
+  const keyId = String(config?.cdpApiKeyId || '').trim();
+  const keySecret = String(config?.cdpApiKeySecret || '').trim();
+  if (keyId && keySecret) {
+    try {
+      await cdpJwt({ keyId, keySecret, method: 'GET', host: 'api.cdp.coinbase.com', path: '/platform/v2/x402/supported' });
+      return { kind: 'cdp', base: CDP_FACILITATOR_URL, keyId, keySecret };
+    } catch (err) {
+      if (!(err instanceof CdpKeyError)) throw err;
+      console.log(JSON.stringify({ event: 'cdp_facilitator_fallback', message: 'CDP API key could not be used. x402 is using the PayAI facilitator.' }));
+    }
+  }
+  return { kind: 'payai', base: String(config?.x402Facilitator || PAYAI_FACILITATOR_URL).replace(/\/$/, '') };
+}
 
 /** True when the Solana payTo can receive USDC (its USDC token account exists). Cached 1 h when ready, 60 s when not. */
 export async function solanaReady(config, fetchImpl, nowMs = Date.now()) {
@@ -43,7 +138,7 @@ export async function solanaReady(config, fetchImpl, nowMs = Date.now()) {
   return ready;
 }
 
-export function resetX402Caches() { feePayerCache = { value: null, at: 0 }; solanaReadyCache = { key: '', value: false, at: 0 }; }
+export function resetX402Caches() { feePayerCache = { key: '', value: null, versions: null, at: 0 }; solanaReadyCache = { key: '', value: false, at: 0 }; }
 
 export function validBasePayTo(v) { return /^0x[0-9a-fA-F]{40}$/.test(String(v || '')); }
 
@@ -59,14 +154,29 @@ function b64decode(str) {
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-async function facilitatorCall(base, path, body, fetchImpl, timeoutMs = 15000) {
-  const url = base + path;
-  if (!UPSTREAM_HOSTS.has(new URL(url).hostname)) throw new HttpError(500, 'internal', 'Facilitator host is not allowlisted.');
+async function facilitatorCall(facilitator, path, body, fetchImpl, timeoutMs = 15000) {
+  const url = facilitator.base + path;
+  const parsed = new URL(url);
+  if (!UPSTREAM_HOSTS.has(parsed.hostname)) throw new HttpError(500, 'internal', 'Facilitator host is not allowlisted.');
+  const headers = { 'content-type': 'application/json', accept: 'application/json' };
+  if (facilitator.kind === 'cdp') {
+    try {
+      headers.authorization = 'Bearer ' + await cdpJwt({
+        keyId: facilitator.keyId,
+        keySecret: facilitator.keySecret,
+        method: body === undefined ? 'GET' : 'POST',
+        host: parsed.host,
+        path: parsed.pathname,
+      });
+    } catch {
+      throw new HttpError(502, 'facilitator_unreachable', 'The payment facilitator could not be authenticated. You were not charged.');
+    }
+  }
   let res;
   try {
     res = await fetchImpl(url, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
@@ -76,17 +186,25 @@ async function facilitatorCall(base, path, body, fetchImpl, timeoutMs = 15000) {
   }
   let data = null;
   try { data = await res.json(); } catch { data = null; }
-  return { status: res.status, data };
+  return { status: res.status, data, headers: res.headers };
 }
 
-export async function feePayer(config, fetchImpl, nowMs = Date.now()) {
-  if (feePayerCache.value && nowMs - feePayerCache.at < 600_000) return feePayerCache.value;
+export async function feePayer(facilitator, fetchImpl, nowMs = Date.now()) {
+  const cacheKey = facilitator.base;
+  if (feePayerCache.key === cacheKey && feePayerCache.value && nowMs - feePayerCache.at < 600_000) {
+    return { feePayer: feePayerCache.value, transactionVersions: feePayerCache.versions };
+  }
   try {
-    const { data } = await facilitatorCall(config.x402Facilitator, '/supported', undefined, fetchImpl, 4000);
+    const { data } = await facilitatorCall(facilitator, '/supported', undefined, fetchImpl, 4000);
     const kind = (data?.kinds || []).find((k) => k.x402Version === 2 && k.scheme === 'exact' && k.network === SOLANA_CAIP2);
-    if (kind?.extra?.feePayer) { feePayerCache = { value: kind.extra.feePayer, at: nowMs }; return kind.extra.feePayer; }
-  } catch { /* fall back */ }
-  return feePayerCache.value || DEFAULT_FEE_PAYER;
+    if (kind?.extra?.feePayer) {
+      const versions = Array.isArray(kind.extra.transactionVersions) ? kind.extra.transactionVersions : null;
+      feePayerCache = { key: cacheKey, value: kind.extra.feePayer, versions, at: nowMs };
+      return { feePayer: kind.extra.feePayer, transactionVersions: versions };
+    }
+  } catch { /* PayAI falls back to its known fee payer. CDP does not invent one. */ }
+  if (facilitator.kind === 'payai') return { feePayer: (feePayerCache.key === cacheKey && feePayerCache.value) || DEFAULT_FEE_PAYER, transactionVersions: null };
+  return null;
 }
 
 export function baseRequirementsV2(payTo) {
@@ -96,12 +214,19 @@ export function baseRequirementsV1(payTo, resourceUrl) {
   return { scheme: 'exact', network: 'base', maxAmountRequired: X402_PRICE_ATOMIC, resource: resourceUrl, description: DESCRIPTION, mimeType: 'application/json', payTo, maxTimeoutSeconds: 60, asset: USDC_BASE, extra: { name: 'USD Coin', version: '2' } };
 }
 
-/** Offers for every ready network. */
-export async function x402Offers(config, fetchImpl) {
+function solanaExtra(fee) {
+  const extra = { feePayer: fee.feePayer };
+  if (fee.transactionVersions) extra.transactionVersions = fee.transactionVersions;
+  return extra;
+}
+
+/** Offers for every ready network. Solana is omitted when the active facilitator has no fee payer. */
+export async function x402Offers(config, fetchImpl, facilitator) {
+  const fac = facilitator || await resolveFacilitator(config);
   const offers = [];
   if (await solanaReady(config, fetchImpl)) {
-    const fee = await feePayer(config, fetchImpl);
-    offers.push({ id: 'solana', network: SOLANA_CAIP2, asset: USDC_SOLANA_MINT, v2: () => requirementsV2(config.x402PayTo, fee), v1: (u) => requirementsV1(config.x402PayTo, fee, u) });
+    const fee = await feePayer(fac, fetchImpl);
+    if (fee) offers.push({ id: 'solana', network: SOLANA_CAIP2, asset: USDC_SOLANA_MINT, v2: () => ({ ...requirementsV2(config.x402PayTo, fee.feePayer), extra: solanaExtra(fee) }), v1: (u) => ({ ...requirementsV1(config.x402PayTo, fee.feePayer, u), extra: solanaExtra(fee) }) });
   }
   if (validBasePayTo(config.x402PayToBase)) {
     offers.push({ id: 'base', network: BASE_CAIP2, asset: USDC_BASE, v2: () => baseRequirementsV2(config.x402PayToBase), v1: (u) => baseRequirementsV1(config.x402PayToBase, u) });
@@ -122,8 +247,15 @@ export function requirementsV1(payTo, fee, resourceUrl) {
   return { scheme: 'exact', network: 'solana', maxAmountRequired: X402_PRICE_ATOMIC, resource: resourceUrl, description: DESCRIPTION, mimeType: 'application/json', payTo, maxTimeoutSeconds: 60, asset: USDC_SOLANA_MINT, extra: { feePayer: fee } };
 }
 
-function paymentRequired(resourceUrl, offers, error, extraHeaders = {}) {
-  const v2 = { x402Version: 2, error, resource: { url: resourceUrl, description: DESCRIPTION, mimeType: 'application/json' }, accepts: offers.map((o) => o.v2()) };
+function paymentRequired(resourceUrl, offers, error, extraHeaders = {}, { discover = false } = {}) {
+  const bazaar = discover ? bazaarDiscoveryExtension() : null;
+  const v2 = {
+    x402Version: 2,
+    error,
+    resource: resourceInfo(resourceUrl, { discover }),
+    accepts: offers.map((o) => o.v2()),
+    ...(bazaar ? { extensions: { bazaar } } : {}),
+  };
   const nets = offers.map((o) => (o.id === 'base' ? 'Base' : 'Solana')).join(' or ');
   const body = {
     x402Version: 1,
@@ -151,28 +283,39 @@ async function sha256Short(text) {
   return [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function facilitatorPayload(paymentPayload, resourceUrl, discover) {
+  if (!discover || paymentPayload?.x402Version === 1) return paymentPayload;
+  return {
+    ...paymentPayload,
+    resource: resourceInfo(resourceUrl, { discover: true }),
+    extensions: { ...(paymentPayload?.extensions || {}), bazaar: bazaarDiscoveryExtension() },
+  };
+}
+
 export async function handleX402(request, url, { config, env, fetchImpl, requestId, verdictImpl = tokenVerdictTool }) {
   const json = (body, status, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE', 'x-request-id': requestId, ...headers } });
   if (!config.x402Enabled || (!config.x402PayTo && !validBasePayTo(config.x402PayToBase))) return json({ error: { code: 'x402_unavailable', message: 'x402 payments are not enabled right now. Use an API key instead: POST https://zaptoll.com/v1/keys.' } }, 503);
   // Input is validated before any payment is asked for.
   const query = parseTokenVerdictArgs(Object.fromEntries(url.searchParams.entries()));
   const resourceUrl = url.origin + url.pathname + url.search;
-  const offers = await x402Offers(config, fetchImpl);
+  const facilitator = await resolveFacilitator(config);
+  const discover = facilitator.kind === 'cdp';
+  const offers = await x402Offers(config, fetchImpl, facilitator);
   if (!offers.length) return json({ error: { code: 'x402_unavailable', message: 'x402 payments are temporarily unavailable (no payment network is ready). Use an API key instead: POST https://zaptoll.com/v1/keys, then GET /v1/crypto/token-verdict.' } }, 503);
   const label = offers.map((o) => (o.id === 'base' ? 'Base' : 'Solana')).join(' or ');
   const v2Header = request.headers.get('payment-signature');
   const v1Header = request.headers.get('x-payment');
-  if (!v2Header && !v1Header) return paymentRequired(resourceUrl, offers, 'Payment required: $0.02 USDC on ' + label + '.');
+  if (!v2Header && !v1Header) return paymentRequired(resourceUrl, offers, 'Payment required: $0.02 USDC on ' + label + '.', {}, { discover });
   let paymentPayload;
-  try { paymentPayload = b64decode(v2Header || v1Header); } catch { return paymentRequired(resourceUrl, offers, 'The payment header is not valid base64 JSON.'); }
+  try { paymentPayload = b64decode(v2Header || v1Header); } catch { return paymentRequired(resourceUrl, offers, 'The payment header is not valid base64 JSON.', {}, { discover }); }
   const version = v2Header ? 2 : 1;
   const offer = pickOffer(offers, paymentPayload, version);
-  if (!offer) return paymentRequired(resourceUrl, offers, 'That payment network is not accepted here. Pay on ' + label + '.');
+  if (!offer) return paymentRequired(resourceUrl, offers, 'That payment network is not accepted here. Pay on ' + label + '.', {}, { discover });
   const paymentRequirements = version === 2 ? offer.v2() : offer.v1(resourceUrl);
-  const reqBody = { x402Version: version, paymentPayload, paymentRequirements };
-  const verify = await facilitatorCall(config.x402Facilitator, '/verify', reqBody, fetchImpl);
+  const reqBody = { x402Version: version, paymentPayload: facilitatorPayload(paymentPayload, resourceUrl, discover && version === 2), paymentRequirements };
+  const verify = await facilitatorCall(facilitator, '/verify', reqBody, fetchImpl);
   if (!verify.data?.isValid) {
-    return paymentRequired(resourceUrl, offers, 'Payment was not accepted: ' + String(verify.data?.invalidReason || verify.data?.error || ('facilitator HTTP ' + verify.status)).slice(0, 200));
+    return paymentRequired(resourceUrl, offers, 'Payment was not accepted: ' + String(verify.data?.invalidReason || verify.data?.error || ('facilitator HTTP ' + verify.status)).slice(0, 200), {}, { discover });
   }
   let result;
   try {
@@ -182,9 +325,9 @@ export async function handleX402(request, url, { config, env, fetchImpl, request
     const status = err instanceof HttpError ? err.status : 500;
     return json({ error: { code: err instanceof HttpError ? err.code : 'internal', message: (err instanceof HttpError ? err.message : 'The verdict failed.') + ' Payment was not settled, so you were not charged.' } }, status >= 400 && status < 600 ? status : 500);
   }
-  const settle = await facilitatorCall(config.x402Facilitator, '/settle', reqBody, fetchImpl, 25000);
+  const settle = await facilitatorCall(facilitator, '/settle', reqBody, fetchImpl, 25000);
   if (!settle.data?.success) {
-    return paymentRequired(resourceUrl, offers, 'Payment could not be settled: ' + String(settle.data?.errorReason || settle.data?.error || ('facilitator HTTP ' + settle.status)).slice(0, 200));
+    return paymentRequired(resourceUrl, offers, 'Payment could not be settled: ' + String(settle.data?.errorReason || settle.data?.error || ('facilitator HTTP ' + settle.status)).slice(0, 200), {}, { discover });
   }
   const payer = settle.data.payer || verify.data.payer || null;
   const db = env?.DB;

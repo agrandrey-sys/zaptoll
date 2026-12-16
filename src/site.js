@@ -6,6 +6,7 @@ import { VERSION } from './version.js';
 import { SAMPLES } from './samples.js';
 import { CHECKED_ON, COMPARE, MEASURED_ON, TOOL_CARDS, WORKFLOWS, cardCredits, priceText } from './catalog.js';
 import { DATA_TOOL_MAP } from './data-tools.js';
+import { TRACK_RECORD_JSON, TRACK_RECORD_PATH } from './track-record.js';
 
 const NEW_TOOL_CARDS = TOOL_CARDS.filter((card) => DATA_TOOL_MAP.has(card.tool));
 
@@ -264,7 +265,7 @@ function pageTerms() {
 <li><strong>No guarantee.</strong> Verdicts can be wrong. Automated checks can miss scams, honeypots, rug pulls, malicious code or market manipulation, and can flag legitimate tokens. A good grade does not mean a token is safe; a bad grade does not mean it is a scam. Some checks may be unavailable for a given request; unavailable checks are listed in the response and are not guessed.</li>
 <li><strong>Your responsibility.</strong> You and any agent acting for you are solely responsible for trading decisions and their outcomes. Do your own research. Do not rely on a verdict as the only basis for a trade.</li>
 <li><strong>Data sources.</strong> Verdicts use public on-chain data (via Solana and EVM RPC providers) and market data from DexScreener. Data may be delayed, incomplete or unavailable. Third-party data is provided as is, and its providers' terms apply. When market data is stale, the response says so.</li>
-<li><strong>Track record.</strong> ZapToll logs each verdict (address, chain, grade, reasons, price and liquidity at the time) and later checks price and liquidity after 24 hours and 7 days, to measure accuracy. Logs do not store your API key or wallet address; a one-way hash is kept only to count unique payers. ZapToll may publish aggregate accuracy statistics.</li>
+<li><strong>Track record.</strong> ZapToll logs each verdict (address, chain, grade, reasons, price and liquidity at the time) and later checks price and liquidity after 24 hours and 7 days, to measure accuracy. Logs do not store your API key or wallet address; a one-way hash is kept only to count unique payers. Aggregate counts, with sample sizes, are published at <a href="${TRACK_RECORD_PATH}">the token verdict track record</a>.</li>
 <li><strong>Payments.</strong> A verdict costs 20 credits ($0.02) with an API key, or $0.02 in USDC per request over x402 (on Solana or Base, whichever networks the payment request lists). Credits for calls that fail upstream are refunded. For x402, the payment is settled only after the verdict is produced; if the verdict fails, the payment is not settled. On-chain payments are final once settled.</li>
 <li><strong>Limitation of liability.</strong> To the fullest extent permitted by law, ZapToll is not liable for any trading losses, lost profits or other damages arising from use of or reliance on a verdict. ZapToll's total liability for token_verdict is limited to the amount you paid for the verdicts in question in the 30 days before the claim.</li>
 <li><strong>Acceptable use.</strong> Do not use token_verdict to facilitate fraud, market manipulation or sanctions evasion, or to misrepresent a verdict as an endorsement by ZapToll.</li>
@@ -792,6 +793,8 @@ ${row('/property-due-diligence-agent', 'Property due-diligence agent', 'Address,
 <h2>One tool at a time</h2>
 <ul>
 <li><a href="/stock-quote-mcp">Stock quotes</a> · <a href="/crypto-price-mcp">Crypto prices</a> · <a href="/web-search-api-for-ai-agents">Web search</a> · <a href="/pay-per-call-web-scraping-mcp">Read a web page</a> · <a href="/sec-filings-api-for-ai-agents">SEC records</a></li>
+<li>How-tos: ${HOW_TOS.map((page) => `<a href="${page.path}">${esc(page.h1)}</a>`).join(' · ')}</li>
+<li><a href="${TRACK_RECORD_PATH}">Token risk check track record</a></li>
 <li>Every tool, with input, sample output and price: <a href="/capabilities">Capabilities</a></li>
 </ul>
 <h2>Daily workflows and their cost</h2>
@@ -936,6 +939,217 @@ function pageGuideInsider() {
   });
 }
 
+function mcpCurl(tool, args) {
+  const payload = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } });
+  return 'curl -s ' + ORIGIN + '/mcp \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -d \'' + payload + '\'';
+}
+
+const HOW_TOS = [
+  {
+    path: '/insider-trades-api-for-ai-agents',
+    h1: 'Insider trades API for AI agents',
+    description: 'Insider trades API for AI agents. SEC Form 4 buys and sells: who traded, their role, shares, price, dollar value, and whether it was a 10b5-1 plan. 10 credits ($0.010) per call.',
+    tool: 'insider_trades',
+    priceKey: 'insiderTrades',
+    rest: 'GET /v1/sec/insider-trades?ticker=NVDA&limit=5',
+    curl: 'curl -sG "' + ORIGIN + '/v1/sec/insider-trades" \\\n  --data-urlencode "ticker=NVDA" \\\n  --data-urlencode "limit=5" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { ticker: 'NVDA', limit: 5 },
+    does: 'Reads recent SEC Form 4 filings and returns the insider trades an agent can cite: name and role, date, open-market buy or sale, shares, price, dollar value, shares owned after, and the 10b5-1 flag.',
+    give: 'A US ticker such as NVDA, or no ticker for the newest filings across the market. buys_only keeps open-market purchases. limit is 1 to 20.',
+    back: 'A summary (buys, sales, dollar value) and one object per filing, with the SEC URL.',
+    limits: [
+      'Insiders file Form 4 within 2 business days of a trade. The tool returns what they reported. It is not a recommendation to buy or sell.',
+      'Market-wide mode looks at the newest filings on EDGAR (the latest 100 entries), not a full history. Pass a ticker for that company.',
+      'Congressional stock trades are not offered. 5 U.S.C. 13107 bars commercial use of those disclosure reports.',
+    ],
+  },
+  {
+    path: '/sec-filings-mcp-server',
+    h1: 'SEC filings MCP server',
+    description: 'SEC filings MCP server for AI agents. One ZapToll key on https://zaptoll.com/mcp looks up a public company and its recent 10-K, 10-Q, 8-K, and Form 4 filings. 10 credits per call.',
+    tool: 'records_entity',
+    priceKey: 'records',
+    rest: 'GET /v1/records/entity?ticker=AAPL',
+    curl: 'curl -sG "' + ORIGIN + '/v1/records/entity" \\\n  --data-urlencode "ticker=AAPL" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { ticker: 'AAPL' },
+    does: 'The ZapToll MCP server at ' + ORIGIN + '/mcp includes SEC filing lookup. records_entity returns the official filer profile and recent 10-K, 10-Q, 8-K, and Form 4 filings with archive URLs.',
+    give: 'A ticker, a company name, or a CIK. One filer per call.',
+    back: 'Legal name, business and mailing addresses, SIC, CIK, tickers, and recent filings with form, date, and URL.',
+    limits: [
+      'This is the filing list and the company profile, not the filing text and not the financial numbers. Read a filing URL with web_read or pdf_extract. Figures from SEC XBRL are company_financials (10 credits). Full-text search of filings since 2001 is sec_search (10 credits).',
+      'It covers US public companies on EDGAR. It does not cover private companies.',
+    ],
+  },
+  {
+    path: '/flood-zone-api',
+    h1: 'Flood zone API',
+    description: 'Flood zone API for a US address or point. FEMA flood zone, whether it is a special flood hazard area, base flood elevation, and what that means for insurance. 10 credits ($0.010) per call.',
+    tool: 'flood_zone',
+    priceKey: 'floodZone',
+    rest: 'GET /v1/property/flood-zone?address=233+S+Wacker+Dr,+Chicago,+IL+60606',
+    curl: 'curl -sG "' + ORIGIN + '/v1/property/flood-zone" \\\n  --data-urlencode "address=233 S Wacker Dr, Chicago, IL 60606" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { address: '233 S Wacker Dr, Chicago, IL 60606' },
+    does: 'Looks up the FEMA flood zone for one US address or a latitude and longitude. The reply says the zone, whether it is a special flood hazard area (the 1% annual-chance floodplain), the base flood elevation when FEMA publishes one, and a plain sentence on what that usually means for a federally backed mortgage.',
+    give: 'A US street address, or lat and lon. One place per call.',
+    back: 'Zone code, special flood hazard flag, panel id when available, base flood elevation, and a short meaning.',
+    limits: [
+      'This is FEMA map data for a screen, not a survey, an elevation certificate, or an insurance quote.',
+      'It does not return the owner, beds, baths, square feet, sale history, or a valuation. ZapToll does not resell MLS data.',
+      'A full address check with neighborhood census figures is property_lookup (50 credits). Wildfire is a separate call, fire_zone (10 credits).',
+    ],
+  },
+  {
+    path: '/check-a-solana-token-before-buying',
+    h1: 'Check a Solana token before buying',
+    description: 'Check a Solana token before buying with a pre-trade risk grade from A to F. Mint and freeze authority, holder concentration, liquidity, and sell activity. 20 credits ($0.020), or $0.02 USDC over x402. A risk signal, not advice.',
+    tool: 'token_verdict',
+    priceKey: 'tokenVerdict',
+    rest: 'GET /v1/crypto/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN&chain=solana',
+    curl: 'curl -sG "' + ORIGIN + '/v1/crypto/token-verdict" \\\n  --data-urlencode "address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" \\\n  --data-urlencode "chain=solana" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { address: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', chain: 'solana' },
+    x402: true,
+    does: 'Grades one Solana token or wallet from A (lowest risk in these checks) to F before you trade. Solana checks include mint and freeze authority, Token-2022 taxes and permanent delegates, holder concentration, liquidity, token age, and whether people are able to sell.',
+    give: 'The token mint or wallet address. chain=solana is optional for a base58 address. kind can be auto, token, or wallet.',
+    back: 'A letter grade, a 0 to 100 score, the reasons, every check with pass, warn, fail, or unavailable, and the price and liquidity at call time when a pool is listed.',
+    limits: [
+      'A risk signal only. Not financial advice, not a recommendation to buy or sell, and not a guarantee. The checks can miss scams and can flag safe tokens.',
+      'It does not simulate a full sell and does not check whether liquidity is locked. Checks that could not run are listed as unavailable and are not guessed.',
+      'The same grade for an EVM token (ethereum, base, bsc, arbitrum, polygon) is the same tool and the same 20 credits. Pass chain.',
+    ],
+  },
+  {
+    path: '/company-financials-api-for-ai-agents',
+    h1: 'Company financials API for AI agents',
+    description: 'Company financials API for AI agents. Revenue, profit, EPS, cash flow, and the balance sheet from SEC XBRL, by year or quarter. 10 credits ($0.010) per call.',
+    tool: 'company_financials',
+    priceKey: 'companyFinancials',
+    rest: 'GET /v1/sec/financials?ticker=AAPL&period=annual&limit=2',
+    curl: 'curl -sG "' + ORIGIN + '/v1/sec/financials" \\\n  --data-urlencode "ticker=AAPL" \\\n  --data-urlencode "period=annual" \\\n  --data-urlencode "limit=2" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { ticker: 'AAPL', period: 'annual', limit: 2 },
+    does: 'Returns reported financials for one SEC filer from the company\'s XBRL filings: revenue, net income, operating income, EPS, cash flow, free cash flow, assets, liabilities, equity, and cash.',
+    give: 'A US ticker. period is annual or quarterly. limit is how many periods to return.',
+    back: 'The company name and one object per period, with the period end, the form (10-K or 10-Q), and the figures in USD.',
+    limits: [
+      'These are figures the company reported to the SEC. They are not a forecast and not a valuation.',
+      'The filing list without the numbers is records_entity. Searching the text of filings is sec_search.',
+    ],
+  },
+  {
+    path: '/earnings-calendar-api-for-ai-agents',
+    h1: 'Earnings calendar API for AI agents',
+    description: 'Earnings calendar API for AI agents. Past earnings release dates from SEC 8-K filings and an estimated next date with a plus or minus 7 day window. 5 credits ($0.005) for up to 5 tickers.',
+    tool: 'earnings_calendar',
+    priceKey: 'earningsCalendar',
+    rest: 'GET /v1/sec/earnings-calendar?tickers=AAPL,MSFT,NVDA',
+    curl: 'curl -sG "' + ORIGIN + '/v1/sec/earnings-calendar" \\\n  --data-urlencode "tickers=AAPL,MSFT,NVDA" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { tickers: 'AAPL,MSFT,NVDA' },
+    does: 'Returns past earnings release dates from Form 8-K item 2.02, the latest 10-Q and 10-K, and an estimated next earnings date. The estimate is the same quarter last year, shifted 52 weeks, with a plus or minus 7 day window.',
+    give: 'One to five US tickers, comma-separated.',
+    back: 'For each ticker: recent release dates with links, the latest 10-Q and 10-K, and next_earnings_estimate with date, window, and the basis. The estimate is labeled as an estimate.',
+    limits: [
+      'The next date is not a confirmed earnings date. Companies announce the real date on their investor-relations site.',
+      'There is no market-wide calendar of every company. Send the tickers you care about.',
+      'The figures inside the release are company_financials, not this tool.',
+    ],
+  },
+  {
+    path: '/wildfire-risk-api',
+    h1: 'Wildfire risk API',
+    description: 'Wildfire risk API for a US address. FEMA National Risk Index wildfire rating for the census tract, plus the CAL FIRE hazard zone in California. 10 credits ($0.010) per call.',
+    tool: 'fire_zone',
+    priceKey: 'fireZone',
+    rest: 'GET /v1/property/fire-zone?address=5555+Skyway,+Paradise,+CA+95969',
+    curl: 'curl -sG "' + ORIGIN + '/v1/property/fire-zone" \\\n  --data-urlencode "address=5555 Skyway, Paradise, CA 95969" \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"',
+    mcp: { address: '5555 Skyway, Paradise, CA 95969' },
+    does: 'Returns the FEMA wildfire risk rating for the census tract of a US address, and, for a California address, the CAL FIRE Fire Hazard Severity Zone.',
+    give: 'A US street address, or lat and lon. One place per call.',
+    back: 'A short summary, the FEMA rating and score for the tract, and the California zone and responsibility area when the address is in California.',
+    limits: [
+      'The FEMA rating describes the census tract, not the parcel and not a single structure.',
+      'CAL FIRE zones are returned for California addresses only. Other states get the FEMA tract rating.',
+      'This is not an insurance quote. The flood zone is a separate call, flood_zone (10 credits).',
+    ],
+  },
+];
+
+export const HOW_TO_PATHS = HOW_TOS.map((page) => page.path);
+
+function renderHowTo(page) {
+  const credits = PRICES[page.priceKey].credits;
+  const price = credits + ' credits ($' + creditsToUsd(credits) + ') per successful call. 1 credit = $0.001. A new key starts with 5,000 free credits ($5).';
+  const x402 = page.x402
+    ? '<p>The same check is $0.02 USDC per call with no API key, over x402, at <code>' + ORIGIN + '/x402/token-verdict</code>. An unpaid request returns HTTP 402. If the verdict fails, the payment is not settled. The public <a href="' + TRACK_RECORD_PATH + '">track record</a> counts every logged grade after 24 hours and 7 days.</p>'
+    : '';
+  return layout({
+    title: page.h1 + ' | ZapToll',
+    description: page.description,
+    path: page.path,
+    body: '<h1>' + esc(page.h1) + '</h1>'
+      + glance({
+        capability: esc(page.does),
+        inputs: esc(page.give),
+        outputs: esc(page.back),
+        tools: toolChip(page.tool),
+        price: esc(price),
+        notIncluded: '',
+      })
+      + '<p>' + esc(page.does) + '</p>'
+      + x402
+      + '<h2>Price</h2><p>' + esc(price) + ' Failed upstream calls are refunded. A short balance returns HTTP 402 and is not billed.</p>'
+      + keyCta({ compact: true })
+      + '<h2>MCP</h2><p>Connect an MCP client to <code>' + ORIGIN + '/mcp</code> with <code>Authorization: Bearer zt_live_…</code>, then call <code>' + esc(page.tool) + '</code>.</p>'
+      + '<pre class="snippet">' + esc(mcpCurl(page.tool, page.mcp)) + '</pre>'
+      + '<h2>curl</h2><pre class="snippet">' + esc(page.curl) + '</pre>'
+      + '<p>REST path: <code>' + esc(page.rest) + '</code>.</p>'
+      + '<h2>Honest limits</h2><ul>' + page.limits.map((line) => '<li>' + esc(line) + '</li>').join('') + '</ul>'
+      + '<p><a href="/capabilities#' + esc(page.tool) + '">Sample output on Capabilities</a> · <a href="/guides">All guides</a> · <a href="/docs">Docs</a> · <a href="/#connect">Get a free key</a></p>',
+  });
+}
+
+function trackCell(value) {
+  return value == null ? '—' : esc(String(value));
+}
+
+function trackWindow(window) {
+  const rate = window.rugged_rate_pct == null ? '—' : window.rugged_rate_pct + '% of ' + window.scored + ' scored';
+  return '<td>' + window.scored + '</td><td>' + window.rugged + '</td><td>' + esc(rate) + '</td><td>' + window.not_rugged + '</td><td>' + window.pair_missing + '</td><td>' + window.no_market + '</td><td>' + trackCell(window.avg_price_change_pct) + '</td><td>' + window.awaiting_check + '</td>';
+}
+
+export function renderTrackRecordPage(record) {
+  const thinNote = record.available && record.sample?.thin_24h ? record.caveats[0] : '';
+  const table = record.available
+    ? '<table class="cap-table"><thead><tr><th>Grade</th><th>Logged</th><th>Scored 24h</th><th>Rugged 24h</th><th>24h rugged rate</th><th>Not rugged 24h</th><th>Pool missing 24h</th><th>No market 24h</th><th>Avg price change 24h</th><th>Awaiting 24h</th><th>Scored 7d</th><th>Rugged 7d</th><th>7d rugged rate</th><th>Not rugged 7d</th><th>Pool missing 7d</th><th>No market 7d</th><th>Avg price change 7d</th><th>Awaiting 7d</th></tr></thead><tbody>'
+      + record.by_grade.map((row) => '<tr><td>' + esc(row.grade) + '</td><td>' + row.logged + '</td>' + trackWindow(row.window_24h) + trackWindow(row.window_7d) + '</tr>').join('')
+      + '</tbody></table>'
+    : '<p>' + esc(record.note || 'The track record could not be read.') + '</p>';
+  const totals = record.available
+    ? '<p>Logged verdicts: <strong>' + record.totals.logged + '</strong>. Token verdicts: <strong>' + record.totals.token_verdicts + '</strong>. Other checks (including wallets): <strong>' + record.totals.other_verdicts + '</strong>. Scored after 24 hours: <strong>' + record.totals.scored_24h + '</strong>. Scored after 7 days: <strong>' + record.totals.scored_7d + '</strong>. As of ' + esc(record.as_of) + '.</p>'
+    : '';
+  return {
+    contentType: 'text/html; charset=utf-8',
+    body: layout({
+    title: 'Token risk check track record | ZapToll',
+    description: 'Public track record for ZapToll token_verdict: every logged grade, how many were scored after 24 hours and 7 days, and how many later showed a 90% price or liquidity drop. Sample sizes included.',
+    path: TRACK_RECORD_PATH,
+    body: '<h1>Token risk check track record</h1>'
+      + (thinNote ? '<p class="note">' + esc(thinNote) + '</p>' : '')
+      + '<p>token_verdict grades a crypto token from A to F. ZapToll later compares the price and pool liquidity with the figures stored on that call, after 24 hours and after 7 days. This page counts every logged token grade. It does not drop rows to improve a rate.</p>'
+      + totals
+      + table
+      + '<h2>How a row is counted</h2><ul>'
+      + '<li><strong>Scored.</strong> A follow-up check compared price and liquidity.</li>'
+      + '<li><strong>Rugged.</strong> On a scored check, price or pool liquidity was down 90% or more. That is a flag, not proof of a scam.</li>'
+      + '<li><strong>Not rugged.</strong> Scored, and neither price nor liquidity was down 90%.</li>'
+      + '<li><strong>Pool missing.</strong> The pool is no longer listed. Counted here, not as rugged.</li>'
+      + '<li><strong>No market.</strong> There was no price or pool to compare. Not a pass and not a fail.</li>'
+      + '<li><strong>Awaiting.</strong> Old enough to check, and the check has not been written yet.</li>'
+      + '</ul>'
+      + '<h2>Caveats</h2><ul>' + (record.caveats || []).map((line) => '<li>' + esc(line) + '</li>').join('') + '</ul>'
+      + '<p>Machine-readable copy: <a href="' + TRACK_RECORD_JSON + '"><code>' + TRACK_RECORD_JSON + '</code></a>. The grade itself is <a href="/check-a-solana-token-before-buying">check a Solana token before buying</a> (20 credits, or $0.02 USDC over x402). <a href="/terms#token-verdict">Terms and disclaimer</a>.</p>',
+  }),
+  };
+}
+
 const HTML_PATHS = {
   '/capabilities': pageCapabilities,
   '/guides': pageGuides,
@@ -952,6 +1166,7 @@ const HTML_PATHS = {
   '/crypto-price-mcp': pageCrypto,
   '/web-search-api-for-ai-agents': pageSearch,
   '/stock-quote-mcp': pageStocks,
+  ...Object.fromEntries(HOW_TOS.map((page) => [page.path, () => renderHowTo(page)])),
 };
 
 function capabilityLines() {
@@ -1015,6 +1230,8 @@ ${workflowLines()}
 - [Stock research agent](${ORIGIN}/stock-research-agent)
 - [Property due-diligence agent](${ORIGIN}/property-due-diligence-agent)
 - Single tools: [stock quotes](${ORIGIN}/stock-quote-mcp), [crypto prices](${ORIGIN}/crypto-price-mcp), [web search](${ORIGIN}/web-search-api-for-ai-agents), [web pages](${ORIGIN}/pay-per-call-web-scraping-mcp), [SEC records](${ORIGIN}/sec-filings-api-for-ai-agents)
+${HOW_TOS.map((page) => '- [' + page.h1 + '](' + ORIGIN + page.path + ')').join('\n')}
+- [Token risk check track record](${ORIGIN}${TRACK_RECORD_PATH}) (counts, sample sizes, caveats; JSON at ${ORIGIN}${TRACK_RECORD_JSON})
 
 ## Reference
 
@@ -1112,6 +1329,8 @@ ${blocks}
 ${workflowLines()}
 
 Guides: ${ORIGIN}/guides
+How-tos: ${HOW_TOS.map((page) => ORIGIN + page.path).join(', ')}
+Token risk check track record: ${ORIGIN}${TRACK_RECORD_PATH}
 
 ## Honest limits
 
@@ -1133,8 +1352,9 @@ Guides: ${ORIGIN}/guides
 }
 
 function sitemapXml() {
-  const paths = ['/', '/capabilities', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/guides', '/guides/stock-watchlist-agent-mcp', '/guides/insider-trade-alerts-agent', '/openapi.json', '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json'];
-  const urls = paths.map((path) => `  <url><loc>${ORIGIN}${path}</loc><lastmod>2026-12-14</lastmod></url>`).join('\n');
+  const paths = ['/', '/capabilities', '/docs', '/pricing', '/privacy', '/terms', '/sec-filings-api-for-ai-agents', '/pay-per-call-web-scraping-mcp', '/crypto-price-mcp', '/web-search-api-for-ai-agents', '/stock-quote-mcp', '/stock-research-agent', '/property-due-diligence-agent', '/guides', '/guides/stock-watchlist-agent-mcp', '/guides/insider-trade-alerts-agent', ...HOW_TO_PATHS, TRACK_RECORD_PATH, '/openapi.json', '/llms.txt', '/llms-full.txt', '/.well-known/mcp.json'];
+  const fresh = new Set([...HOW_TO_PATHS, TRACK_RECORD_PATH]);
+  const urls = paths.map((path) => `  <url><loc>${ORIGIN}${path}</loc><lastmod>${fresh.has(path) ? '2026-12-16' : '2026-12-14'}</lastmod></url>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls}

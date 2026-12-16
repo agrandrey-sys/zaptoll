@@ -1,6 +1,7 @@
 import { UPSTREAM_HOSTS } from './upstream.js';
 import { DEFAULT_SOLANA_RPC } from './token-verdict.js';
-import { USDC_SOLANA_MINT } from './x402.js';
+import { cdpJwt } from './cdp-auth.js';
+import { resolveFacilitator, USDC_SOLANA_MINT } from './x402.js';
 
 /** Aggregate usage and revenue for the weekly report. Returns counts only; never key ids, emails or wallets. */
 export async function usageMetrics(db, { days = 7, nowMs = Date.now() } = {}) {
@@ -57,7 +58,16 @@ export async function deepHealth(env, config, fetchImpl, version) {
     timed(async () => (await env.DB.prepare('SELECT 1 AS ok').first())?.ok === 1),
     timed(async () => { if (!UPSTREAM_HOSTS.has(new URL(rpc).hostname)) return false; const r = await post(rpc, { jsonrpc: '2.0', id: 1, method: 'getSlot' }); return { ok: r.ok && Number.isFinite((await r.json()).result), status: r.status }; }),
     timed(async () => { const r = await fetchImpl('https://api.dexscreener.com/token-pairs/v1/solana/' + USDC_SOLANA_MINT, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(4000) }); return { ok: r.ok, status: r.status }; }),
-    timed(async () => { const r = await fetchImpl(config.x402Facilitator + '/supported', { signal: AbortSignal.timeout(4000) }); return { ok: r.ok, status: r.status }; }),
+    timed(async () => {
+      const facilitator = await resolveFacilitator(config);
+      const headers = { accept: 'application/json' };
+      if (facilitator.kind === 'cdp') {
+        const url = new URL(facilitator.base + '/supported');
+        headers.authorization = 'Bearer ' + await cdpJwt({ keyId: facilitator.keyId, keySecret: facilitator.keySecret, method: 'GET', host: url.host, path: url.pathname });
+      }
+      const r = await fetchImpl(facilitator.base + '/supported', { headers, signal: AbortSignal.timeout(4000) });
+      return { ok: r.ok, status: r.status, facilitator: facilitator.kind };
+    }),
     timed(async () => {
       if (!config.x402PayTo) return false;
       const r = await post(rpc, { jsonrpc: '2.0', id: 1, method: 'getTokenAccountsByOwner', params: [config.x402PayTo, { mint: USDC_SOLANA_MINT }, { encoding: 'jsonParsed' }] });

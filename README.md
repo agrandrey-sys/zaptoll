@@ -141,7 +141,7 @@ curl -i "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8V
 # An x402 client signs the USDC payment and retries with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1).
 ```
 
-The payment is verified and settled through the PayAI facilitator. If the verdict fails, the payment is not settled.
+When `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` are set, the payment is verified and settled through the Coinbase CDP facilitator (`https://api.cdp.coinbase.com/platform/v2/x402`), and the 402 response includes Bazaar discovery metadata so the endpoint can be listed. If those secrets are missing, or the secret cannot sign a CDP request, settlement stays on the PayAI facilitator and the 402 body is unchanged. If the verdict fails, the payment is not settled.
 token_verdict is a risk signal only: not financial advice, not a recommendation and not a guarantee.
 
 ## Topping up
@@ -260,7 +260,7 @@ Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`
 
 ## Environment
 
-token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_PAY_TO_BASE` (optional 0x address that receives Base USDC; turns on the Base option), `X402_SOLANA` (`auto` by default: offer Solana only once the payTo USDC token account exists; `on`/`off` force it), `X402_FACILITATOR_URL` (default PayAI), `X402_ENABLED` (default on), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
+token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_PAY_TO_BASE` (optional 0x address that receives Base USDC; turns on the Base option), `X402_SOLANA` (`auto` by default: offer Solana only once the payTo USDC token account exists; `on`/`off` force it), `X402_FACILITATOR_URL` (PayAI URL, used only when CDP keys are absent; default `https://facilitator.payai.network`), `X402_ENABLED` (default on), `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` (optional secrets; when both are set and the secret can sign, x402 verify/settle use the Coinbase CDP facilitator and the 402 advertises Bazaar discovery metadata; when they are absent, PayAI is unchanged), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
 
 Copy `.env.example`. The process reads the environment directly. There is no dotenv loader.
 
