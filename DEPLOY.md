@@ -86,9 +86,9 @@ On a separate preview Worker (or in local `.dev.vars`, which wrangler does not u
 npx wrangler secret put ZAPTOLL_SHARED_SECRET
 ```
 
-Use the same secret name `ZAPTOLL_SHARED_SECRET` on the Fieldpanel Worker and the Slipcheck Worker. ZapToll signs receipts with it. Those services verify the header `X-Zaptoll-Signature`. Also set plain vars (not secrets) `ZAPTOLL_PARTNER_MODE=test`, `FIELDPANEL_RECEIPT_URL`, and `SLIPCHECK_RECEIPT_URL` to the https endpoints in each service's `docs/GO-LIVE.md`. Leave `ZAPTOLL_SANDBOX_TOPUP` as it is (`0` in production).
+Use the same secret name `ZAPTOLL_SHARED_SECRET` on the Fieldpanel Worker and the Slipcheck Worker. Also set plain vars (not secrets) `ZAPTOLL_PARTNER_MODE=test`, `FIELDPANEL_ORIGIN` (calls `{origin}/v1/tests`), and `SLIPCHECK_URL` (calls `{url}/v1/check`). Leave `ZAPTOLL_SANDBOX_TOPUP` as it is (`0` in production).
 
-A non-200 from either service, including 401, 402, 5xx, and timeouts, refunds the ZapToll charge. A 200 keeps it. The receipt `mode` is `test`.
+Both services read the receipt from header `X-Zaptoll-Receipt`. Fieldpanel wants that value as plain JSON and `X-Zaptoll-Signature` as `t=<unix>,v1=<hex>` over the raw test body. Slipcheck, on branch `cursor/slipcheck-mvp-a149`, wants the receipt as base64url JSON and `X-Zaptoll-Signature` as the hex HMAC of that header value. A non-200 from either service refunds the ZapToll charge. Receipt `mode` sent to Fieldpanel is `test`, which requires the signature. Slipcheck accepts `mode` `test` only.
 
 ## What stays on Node
 

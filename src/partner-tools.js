@@ -2,27 +2,39 @@ import { HttpError } from './errors.js';
 import { PRICES } from './prices.js';
 
 /**
- * Test-mode paid tools that charge on ZapToll, then call Fieldpanel or Slipcheck
- * with a signed receipt. The signature contract (must match those services):
+ * Test-mode calls to Fieldpanel and Slipcheck.
  *
- *   Header: X-Zaptoll-Signature: t=<unix seconds>,v1=<lowercase hex>
- *   HMAC-SHA256 key: ZAPTOLL_SHARED_SECRET
- *   Signed string: `${t}.${receipt_id}.${credits}.${tool}.${sha256 hex of the raw JSON body}`
- *   Reject when |now - t| > 300 seconds (401).
- *   Reject when tool or credits do not match the price table (402).
- *   mode in the JSON body is always "test".
+ * Fieldpanel (src/payments.ts verifyPayment on cursor/fieldpanel-mvp-78b3):
+ *   POST {FIELDPANEL_ORIGIN}/v1/tests
+ *   Body: the caller's test JSON. The receipt is NOT in the body.
+ *   Header X-Zaptoll-Receipt: plain JSON {receipt_id, credits, tool, mode}.
+ *   Header X-Zaptoll-Signature: t=<unix seconds>,v1=<lowercase hex>
+ *   HMAC-SHA256 over `${t}.${receipt_id}.${credits}.${tool}.${sha256 hex of the raw body}`.
+ *   mode "sandbox" would skip the signature. mode "test" does not, so the signature is required.
+ *   Tool/credit mismatch is 402. A bad or stale signature (5 minutes) is 401.
  *
- * ZapToll refunds the charge on any non-200 response, network error, or timeout.
- * These tools stay off unless ZAPTOLL_PARTNER_MODE=test, and they refuse the
- * production hosts even then. The shared secret is read from the environment only.
+ * Slipcheck (src/pay.ts authorizeZaptoll on cursor/slipcheck-mvp-a149) still differs:
+ *   POST {SLIPCHECK_URL}/v1/check
+ *   Header X-Zaptoll-Receipt: base64url (no padding) of canonical JSON
+ *     {v:1, endpoint:"receipt_check", credits:30, request_id, exp, mode:"test"}.
+ *   Header X-Zaptoll-Signature: lowercase hex HMAC-SHA256 of that header value,
+ *     not a t=,v1= signature and not a hash of the image body.
+ *   mode other than "test" is 403. Wrong credits are 402. A bad signature is 402.
+ *
+ * The shared secret is read from ZAPTOLL_SHARED_SECRET. The caller's API key is never forwarded.
  */
 
 const textEncoder = new TextEncoder();
 
 export const RECEIPT_MAX_AGE_SEC = 300;
-export const RECEIPT_HEADER = 'X-Zaptoll-Signature';
-export const RECEIPT_MODE = 'test';
+export const RECEIPT_HEADER = 'X-Zaptoll-Receipt';
+export const SIGNATURE_HEADER = 'X-Zaptoll-Signature';
+export const UPSTREAM_TIMEOUT_MS = 20_000;
+export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const MAX_SLIPCHECK_BODY_BYTES = 12 * 1024 * 1024;
 
+const STIMULUS_TYPES = ['headline_ab', 'ad_copy', 'landing_page', 'price_offer', 'video'];
+const HEADLINE_MAX = 300;
 const LIVE_HOSTS = new Set([
   'zaptoll.com',
   'www.zaptoll.com',
@@ -32,22 +44,81 @@ const LIVE_HOSTS = new Set([
   'api.zaptoll.ai',
 ]);
 
-const panelInput = {
-  stimulus: {
-    type: 'string',
-    minLength: 1,
-    maxLength: 4000,
-    description: 'The headline, ad, or offer the synthetic customers react to. 1 to 4000 characters.',
-    examples: ['Longer headline: Get the report before the market opens'],
-  },
-  question: {
-    type: 'string',
-    minLength: 1,
-    maxLength: 500,
-    description: 'Optional question to ask the panel. Defaults to which version they would click.',
-    examples: ['Which headline would you click?'],
+const VARIANT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  description: 'One version of the stimulus. Headline tests need text on two variants.',
+  properties: {
+    id: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 16,
+      pattern: '^[A-Za-z0-9_-]{1,16}$',
+      description: 'Short id, 1 to 16 letters, numbers, dashes, or underscores. Defaults to A and B when omitted.',
+      examples: ['A'],
+    },
+    text: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 4000,
+      description: 'Copy the panel reads. Headlines must be 8 to 300 characters. Ad copy may be longer, up to 4000.',
+      examples: ['Get the report before the open'],
+    },
+    url: {
+      type: 'string',
+      format: 'uri',
+      maxLength: 2048,
+      description: 'Public http(s) page for a landing page or video. Headline tests are scored from text, not from this URL.',
+      examples: ['https://example.com/offer'],
+    },
+    price_usd: {
+      type: 'number',
+      exclusiveMinimum: 0,
+      maximum: 100000,
+      description: 'Offer price in US dollars. Required on both variants when stimulus_type is price_offer.',
+      examples: [19],
+    },
   },
 };
+
+function panelSchema(personas) {
+  return {
+    stimulus_type: {
+      type: 'string',
+      enum: STIMULUS_TYPES,
+      description: 'What is being tested: headline_ab, ad_copy, landing_page, price_offer, or video. Only headline pairs are a measured domain.',
+      examples: ['headline_ab'],
+    },
+    audience: {
+      type: 'string',
+      minLength: 3,
+      maxLength: 500,
+      description: 'Who the synthetic panel represents, in plain words. 3 to 500 characters. Very narrow audiences can be rejected.',
+      examples: ['US adults who read market news'],
+    },
+    panel_size: {
+      type: 'integer',
+      enum: [personas],
+      description: `Must be ${personas} for this tool. Omit it and ZapToll sends ${personas}. A different size is rejected and not charged.`,
+      examples: [personas],
+    },
+    variants: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 2,
+      description: 'One or two versions to compare. headline_ab and price_offer need exactly two. Each item has an id and text, a url, or a price.',
+      items: VARIANT_SCHEMA,
+      examples: [[{ id: 'A', text: 'Get the report before the open' }, { id: 'B', text: 'Morning report with five tickers' }]],
+    },
+    baseline_click_rate: {
+      type: 'number',
+      exclusiveMinimum: 0,
+      exclusiveMaximum: 1,
+      description: 'Optional assumed click rate between 0 and 1, exclusive. Used only to rescale an index. It is not a measured probability.',
+      examples: [0.02],
+    },
+  };
+}
 
 function panelTool(name, priceKey, personas, usd) {
   return {
@@ -56,11 +127,13 @@ function panelTool(name, priceKey, personas, usd) {
     service: 'fieldpanel',
     personas,
     title: `Synthetic customer panel, ${personas} personas (test mode)`,
-    summary: `TEST MODE ONLY. Synthetic reactions from ${personas} personas. ZapToll charges ${PRICES[priceKey].credits} credits ($${usd}), then sends a signed test receipt to Fieldpanel. Fieldpanel does not collect the money (collected_by_fieldpanel_usd is 0 on a match). Any non-200 is refunded. Not real shoppers and not a live charge.`,
-    inputProperties: panelInput,
-    required: ['stimulus'],
+    summary: `TEST MODE ONLY. Synthetic reactions from ${personas} personas. ZapToll charges ${PRICES[priceKey].credits} credits ($${usd}), then POSTs your test JSON to Fieldpanel with a signed test receipt in X-Zaptoll-Receipt. Fieldpanel does not collect the money. Any non-200 is refunded. Not real shoppers and not a live charge. Headline pairs are the only measured domain.`,
+    inputProperties: panelSchema(personas),
+    required: ['stimulus_type', 'audience', 'variants'],
   };
 }
+
+const SAMPLE_IMAGE = 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=';
 
 export const PARTNER_TOOLS = [
   panelTool('customer_panel_test_120', 'customerPanel120', 120, '5.000'),
@@ -72,17 +145,28 @@ export const PARTNER_TOOLS = [
     service: 'slipcheck',
     personas: null,
     title: 'Fake receipt check (test mode)',
-    summary: 'TEST MODE ONLY. One receipt check for $0.03 (30 credits): inside the $0.02–$0.05 band, above a 1–2 cent image flag and under a 5 cent ceiling. ZapToll charges 30 credits, then sends a signed test receipt to Slipcheck. Any non-200 is refunded. A test signal about the receipt text, not proof a receipt is real and not a live charge.',
+    summary: 'TEST MODE ONLY. One receipt image check for 30 credits ($0.03). Send image_base64 (max 8 MB), optional kind (receipt or refund_photo), and an optional purchase record. Images over 8 MB are rejected before any charge. Any non-200 from Slipcheck is refunded. A test signal, not proof a receipt is real.',
     inputProperties: {
-      text: {
+      image_base64: {
         type: 'string',
-        minLength: 1,
-        maxLength: 8000,
-        description: 'The receipt text to check: merchant, date, lines, and total, as plain text. 1 to 8000 characters. This test tool does not accept a card number.',
-        examples: ['Cafe North\n2026-12-16\nCoffee 4.50\nTotal 4.50'],
+        minLength: 44,
+        maxLength: 12_000_000,
+        description: 'JPEG, PNG, or GIF as base64, or a data:image URL. Decoded image must be at least 32 bytes and at most 8 MB. Larger images are rejected and not charged.',
+        examples: [SAMPLE_IMAGE],
+      },
+      kind: {
+        type: 'string',
+        enum: ['receipt', 'refund_photo'],
+        description: 'receipt (default) or refund_photo. Refund-photo scores are not covered by the published receipt benchmark.',
+        examples: ['receipt'],
+      },
+      purchase: {
+        type: 'object',
+        description: 'Optional merchant, date, and total from the card or the books. When all three are present, Slipcheck can compare them with the image.',
+        examples: [{ merchant: 'Cafe North', date: '2026-12-16', total: '4.50' }],
       },
     },
-    required: ['text'],
+    required: ['image_base64'],
   },
 ];
 
@@ -99,8 +183,8 @@ export function partnerConfigFromEnv(env = {}) {
   return {
     mode: requested === 'test' ? 'test' : 'off',
     secret: typeof env.ZAPTOLL_SHARED_SECRET === 'string' ? env.ZAPTOLL_SHARED_SECRET : '',
-    fieldpanelUrl: String(env.FIELDPANEL_RECEIPT_URL || '').trim(),
-    slipcheckUrl: String(env.SLIPCHECK_RECEIPT_URL || '').trim(),
+    fieldpanelOrigin: String(env.FIELDPANEL_ORIGIN || '').trim(),
+    slipcheckUrl: String(env.SLIPCHECK_URL || '').trim(),
     timeoutMs,
   };
 }
@@ -118,23 +202,131 @@ export function assertPartnerCallable(partner, hostname) {
   }
 }
 
-function cleanText(value, name, max) {
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function cleanCopy(value, name, min, max) {
   if (typeof value !== 'string') throw new HttpError(400, 'invalid_input', `${name} must be a string.`);
   const text = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim();
-  if (!text) throw new HttpError(400, 'invalid_input', `${name} is required.`);
-  if (text.length > max) throw new HttpError(400, 'invalid_input', `${name} must be at most ${max} characters.`);
+  if (text.length < min || text.length > max) {
+    throw new HttpError(400, 'invalid_input', `${name} must be ${min} to ${max} characters.`);
+  }
   return text;
 }
 
-export function parsePartnerInput(tool, body) {
-  const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
-  if (tool.service === 'fieldpanel') {
-    const stimulus = cleanText(input.stimulus, 'stimulus', 4000);
-    const parsed = { stimulus };
-    if (input.question != null && input.question !== '') parsed.question = cleanText(input.question, 'question', 500);
-    return parsed;
+function variantFrom(value, fallbackId) {
+  if (!isRecord(value)) throw new HttpError(400, 'invalid_input', 'Each variant must be an object.');
+  const id = typeof value.id === 'string' && value.id.trim() ? value.id.trim() : fallbackId;
+  if (!/^[A-Za-z0-9_-]{1,16}$/.test(id)) {
+    throw new HttpError(400, 'invalid_input', 'Variant ids must be 1–16 letters, numbers, dashes, or underscores.');
   }
-  return { text: cleanText(input.text, 'text', 8000) };
+  const text = typeof value.text === 'string' ? value.text.trim() : '';
+  const url = typeof value.url === 'string' ? value.url.trim() : '';
+  if (text.length > 4000) throw new HttpError(400, 'invalid_input', 'Variant text must be 4000 characters or fewer.');
+  let priceUsd;
+  if (value.price_usd != null && value.price_usd !== '') {
+    if (typeof value.price_usd !== 'number' || !Number.isFinite(value.price_usd) || value.price_usd <= 0 || value.price_usd > 100_000) {
+      throw new HttpError(400, 'invalid_input', 'price_usd must be a number greater than 0 and at most 100000.');
+    }
+    priceUsd = value.price_usd;
+  }
+  const variant = { id };
+  if (text) variant.text = text;
+  if (url) variant.url = url;
+  if (priceUsd != null) variant.price_usd = priceUsd;
+  return variant;
+}
+
+function parsePanelInput(tool, input) {
+  const stimulus = input.stimulus_type;
+  if (typeof stimulus !== 'string' || !STIMULUS_TYPES.includes(stimulus)) {
+    throw new HttpError(400, 'invalid_input', 'stimulus_type must be headline_ab, ad_copy, landing_page, price_offer, or video.');
+  }
+  const audience = cleanCopy(input.audience, 'audience', 3, 500);
+  const panelSize = input.panel_size == null ? tool.personas : input.panel_size;
+  if (panelSize !== tool.personas) {
+    throw new HttpError(400, 'panel_size_mismatch', `${tool.name} requires panel_size ${tool.personas}. This call was not charged.`);
+  }
+  if (!Array.isArray(input.variants) || input.variants.length < 1 || input.variants.length > 2) {
+    throw new HttpError(400, 'invalid_input', 'variants must be an array of one or two items.');
+  }
+  const variants = input.variants.map((item, index) => variantFrom(item, index === 0 ? 'A' : 'B'));
+  if (new Set(variants.map((item) => item.id)).size !== variants.length) {
+    throw new HttpError(400, 'invalid_input', 'Variant ids must be unique.');
+  }
+  if (stimulus === 'headline_ab') {
+    if (variants.length !== 2) throw new HttpError(400, 'invalid_input', 'A headline test needs exactly two variants.');
+    for (const variant of variants) {
+      if (!variant.text || variant.text.length < 8 || variant.text.length > HEADLINE_MAX) {
+        throw new HttpError(400, 'invalid_input', `Each headline must be 8–${HEADLINE_MAX} characters. Longer copy uses stimulus_type ad_copy, which is outside the measured domain.`);
+      }
+    }
+    const [left, right] = variants;
+    if (left.text.replace(/\s+/g, ' ') === right.text.replace(/\s+/g, ' ')) {
+      throw new HttpError(400, 'invalid_input', 'The two headlines are the same text.');
+    }
+  }
+  if (stimulus === 'ad_copy' && variants.some((variant) => !variant.text)) {
+    throw new HttpError(400, 'invalid_input', 'Ad copy needs text on every variant.');
+  }
+  if ((stimulus === 'landing_page' || stimulus === 'video') && variants.some((variant) => !variant.url && !variant.text)) {
+    throw new HttpError(400, 'invalid_input', 'Each variant needs a URL or text.');
+  }
+  if (stimulus === 'price_offer') {
+    if (variants.length !== 2) throw new HttpError(400, 'invalid_input', 'A price test needs exactly two offers.');
+    if (variants.some((variant) => variant.price_usd == null)) throw new HttpError(400, 'invalid_input', 'Each offer needs price_usd.');
+  }
+  const body = { stimulus_type: stimulus, audience, panel_size: panelSize, variants };
+  if (input.baseline_click_rate != null) {
+    const rate = input.baseline_click_rate;
+    if (typeof rate !== 'number' || rate <= 0 || rate >= 1) {
+      throw new HttpError(400, 'invalid_input', 'baseline_click_rate must be between 0 and 1, exclusive.');
+    }
+    body.baseline_click_rate = rate;
+  }
+  return body;
+}
+
+export function decodeImageBase64(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new HttpError(400, 'invalid_input', 'image_base64 is required.');
+  }
+  const trimmed = value.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '').replace(/\s/g, '');
+  if (trimmed.length > Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 8) {
+    throw new HttpError(413, 'too_large', 'Image exceeds 8 MB. This call was not charged.');
+  }
+  let binary;
+  try {
+    binary = atob(trimmed);
+  } catch {
+    throw new HttpError(400, 'invalid_input', 'image_base64 is not valid base64.');
+  }
+  if (binary.length < 32) throw new HttpError(400, 'empty_image', 'Image is empty or shorter than 32 bytes. This call was not charged.');
+  if (binary.length > MAX_IMAGE_BYTES) throw new HttpError(413, 'too_large', 'Image exceeds 8 MB. This call was not charged.');
+  return trimmed;
+}
+
+function parseSlipcheckInput(input) {
+  const image = decodeImageBase64(input.image_base64);
+  const body = { image_base64: image };
+  if (input.kind != null && input.kind !== '') {
+    if (input.kind !== 'receipt' && input.kind !== 'refund_photo') {
+      throw new HttpError(400, 'invalid_input', 'kind must be receipt or refund_photo.');
+    }
+    body.kind = input.kind;
+  }
+  if (input.purchase != null) {
+    if (!isRecord(input.purchase)) throw new HttpError(400, 'invalid_input', 'purchase must be an object.');
+    body.purchase = input.purchase;
+  }
+  return body;
+}
+
+export function parsePartnerInput(tool, body) {
+  const input = isRecord(body) ? body : {};
+  if (tool.service === 'fieldpanel') return parsePanelInput(tool, input);
+  return parseSlipcheckInput(input);
 }
 
 export async function sha256HexBytes(bytes) {
@@ -154,127 +346,99 @@ async function hmacSha256Hex(secret, payload) {
   return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function signaturePayload(timestampSec, receipt) {
-  return `${timestampSec}.${receipt.receipt_id}.${receipt.credits}.${receipt.tool}`;
+function base64Url(text) {
+  const bytes = textEncoder.encode(text);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-/**
- * Build the header Fieldpanel and Slipcheck verify.
- * `bodyHash` is the hex SHA-256 of the exact raw JSON bytes that will be sent.
- */
-export async function signPartnerReceipt({ timestampSec, receipt, bodyHash, secret }) {
-  if (!secret) throw new HttpError(501, 'partner_not_configured', 'ZAPTOLL_SHARED_SECRET is not set. This call was not charged.');
-  const payload = `${signaturePayload(timestampSec, receipt)}.${bodyHash}`;
-  const mac = await hmacSha256Hex(secret, payload);
-  return `t=${timestampSec},v1=${mac}`;
-}
-
-function parseSignatureHeader(header) {
-  let timestamp = '';
-  let signature = '';
-  for (const piece of String(header || '').split(',')) {
-    const idx = piece.indexOf('=');
-    if (idx === -1) continue;
-    const key = piece.slice(0, idx).trim();
-    const value = piece.slice(idx + 1).trim();
-    if (key === 't') timestamp = value;
-    if (key === 'v1' && value) signature = value;
-  }
-  const stamp = Number(timestamp);
-  if (!timestamp || !signature || !Number.isFinite(stamp)) return null;
-  return { stamp, signature: signature.toLowerCase() };
-}
-
-/**
- * Reference verifier for the receipt Fieldpanel and Slipcheck check.
- * Returns 200, 401, or 402. `prices` maps tool name to the integer credit price.
- */
-export async function verifyPartnerReceipt(rawBody, header, secret, { nowSec = Math.floor(Date.now() / 1000), maxAgeSec = RECEIPT_MAX_AGE_SEC, prices = null } = {}) {
-  const parsed = parseSignatureHeader(header);
-  if (!secret || !parsed) return 401;
-  if (Math.abs(nowSec - parsed.stamp) > maxAgeSec) return 401;
-  let body;
-  try {
-    body = JSON.parse(rawBody);
-  } catch {
-    return 401;
-  }
-  if (!body || typeof body !== 'object' || typeof body.receipt_id !== 'string' || typeof body.tool !== 'string') return 401;
-  if (!Number.isInteger(body.credits)) return 401;
-  if (body.mode !== RECEIPT_MODE) return 401;
-  const bodyHash = await sha256HexBytes(textEncoder.encode(rawBody));
-  const expected = await hmacSha256Hex(secret, `${parsed.stamp}.${body.receipt_id}.${body.credits}.${body.tool}.${bodyHash}`);
-  if (expected.length !== parsed.signature.length) return 401;
-  let diff = 0;
-  for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ parsed.signature.charCodeAt(i);
-  if (diff !== 0) return 401;
-  const table = prices || Object.fromEntries(PARTNER_TOOLS.map((tool) => [tool.name, PRICES[tool.priceKey].credits]));
-  if (table[body.tool] !== body.credits) return 402;
-  return 200;
-}
-
-function receiptUrl(partner, tool) {
-  const url = tool.service === 'fieldpanel' ? partner.fieldpanelUrl : partner.slipcheckUrl;
-  if (!url) {
-    const name = tool.service === 'fieldpanel' ? 'FIELDPANEL_RECEIPT_URL' : 'SLIPCHECK_RECEIPT_URL';
-    throw new HttpError(501, 'partner_not_configured', `${name} is not set. This call was not charged.`);
-  }
+function originOf(value, name) {
+  if (!value) throw new HttpError(501, 'partner_not_configured', `${name} is not set. This call was not charged.`);
   let parsed;
   try {
-    parsed = new URL(url);
+    parsed = new URL(value);
   } catch {
-    throw new HttpError(501, 'partner_not_configured', 'The partner receipt URL is not a valid URL. This call was not charged.');
+    throw new HttpError(501, 'partner_not_configured', `${name} is not a valid URL. This call was not charged.`);
   }
   const local = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && local)) {
-    throw new HttpError(501, 'partner_not_configured', 'The partner receipt URL must be https. This call was not charged.');
+    throw new HttpError(501, 'partner_not_configured', `${name} must be https. This call was not charged.`);
   }
-  return parsed.toString();
+  return parsed.origin;
 }
 
-function assertReady(partner, tool) {
+function upstreamUrl(partner, tool) {
   if (!partner?.secret) {
     throw new HttpError(501, 'partner_not_configured', 'ZAPTOLL_SHARED_SECRET is not set. This call was not charged.');
   }
-  return receiptUrl(partner, tool);
+  if (tool.service === 'fieldpanel') return `${originOf(partner.fieldpanelOrigin, 'FIELDPANEL_ORIGIN')}/v1/tests`;
+  return `${originOf(partner.slipcheckUrl, 'SLIPCHECK_URL')}/v1/check`;
 }
 
 export function partnerPreflight(partner, hostname, tool) {
   assertPartnerCallable(partner, hostname);
-  return assertReady(partner, tool);
+  return upstreamUrl(partner, tool);
 }
 
 function partnerError(status, code, message) {
   throw new HttpError(status, code, message, { refund: true });
 }
 
-export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now() }) {
-  const url = assertReady(partner, tool);
-  const price = PRICES[tool.priceKey];
+async function fieldpanelHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey }) {
+  const raw = JSON.stringify(input);
+  const bodyHash = await sha256HexBytes(textEncoder.encode(raw));
+  const timestampSec = Math.floor(nowMs / 1000);
   const receipt = {
     receipt_id: receiptId,
+    credits: PRICES[tool.priceKey].credits,
     tool: tool.name,
-    credits: price.credits,
-    mode: RECEIPT_MODE,
-    input,
+    mode: 'test',
   };
-  const raw = JSON.stringify(receipt);
-  const bodyBytes = textEncoder.encode(raw);
-  const bodyHash = await sha256HexBytes(bodyBytes);
-  const timestampSec = Math.floor(nowMs / 1000);
-  const signature = await signPartnerReceipt({ timestampSec, receipt, bodyHash, secret: partner.secret });
-  const timeoutMs = partner.timeoutMs || (tool.service === 'slipcheck' ? 20_000 : 55_000);
+  const payload = `${timestampSec}.${receipt.receipt_id}.${receipt.credits}.${receipt.tool}.${bodyHash}`;
+  const headers = {
+    'content-type': 'application/json',
+    [RECEIPT_HEADER]: JSON.stringify(receipt),
+    [SIGNATURE_HEADER]: `t=${timestampSec},v1=${await hmacSha256Hex(secret, payload)}`,
+  };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  return { raw, headers };
+}
+
+async function slipcheckHeaders({ receiptId, secret, nowMs, idempotencyKey }) {
+  const exp = Math.floor(nowMs / 1000) + RECEIPT_MAX_AGE_SEC;
+  const canonical = JSON.stringify({
+    v: 1,
+    endpoint: 'receipt_check',
+    credits: PRICES.slipcheck.credits,
+    request_id: receiptId,
+    exp,
+    mode: 'test',
+  });
+  const encoded = base64Url(canonical);
+  const headers = {
+    'content-type': 'application/json',
+    [RECEIPT_HEADER]: encoded,
+    [SIGNATURE_HEADER]: await hmacSha256Hex(secret, encoded),
+  };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  return { headers };
+}
+
+export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey = null }) {
+  const url = upstreamUrl(partner, tool);
+  const timeoutMs = partner.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
+  const signed = tool.service === 'fieldpanel'
+    ? await fieldpanelHeaders({ input, receiptId, tool, secret: partner.secret, nowMs, idempotencyKey })
+    : { raw: JSON.stringify(input), ...(await slipcheckHeaders({ receiptId, secret: partner.secret, nowMs, idempotencyKey })) };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
   try {
     response = await fetchImpl(url, {
       method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'X-Zaptoll-Signature': signature,
-      },
-      body: raw,
+      headers: signed.headers,
+      body: signed.raw,
       signal: controller.signal,
     });
   } catch (err) {
@@ -286,7 +450,7 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
   }
   const text = await response.text();
   if (response.status !== 200) {
-    const code = response.status === 401 ? 'partner_unauthorized' : response.status === 402 ? 'partner_price_mismatch' : 'partner_rejected';
+    const code = response.status === 401 ? 'partner_unauthorized' : response.status === 402 ? 'partner_price_mismatch' : response.status === 403 ? 'partner_forbidden' : 'partner_rejected';
     partnerError(502, code, `${tool.service} returned HTTP ${response.status}. Credits were refunded.`);
   }
   let result;
@@ -300,7 +464,7 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
     object: 'partner_result',
     service: tool.service,
     tool: tool.name,
-    mode: RECEIPT_MODE,
+    mode: 'test',
     receipt_id: receiptId,
     partner_status: 200,
     result,
@@ -310,11 +474,11 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
 export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }) {
   return PARTNER_TOOLS.map((tool) => {
     const credits = PRICES[tool.priceKey].credits;
-    const testNote = 'TEST MODE ONLY: the call is refused unless ZAPTOLL_PARTNER_MODE=test, and it is refused on zaptoll.com and api.zaptoll.com even then. Nothing is charged on that refusal.';
+    const testNote = 'TEST MODE ONLY: refused unless ZAPTOLL_PARTNER_MODE=test, and refused on zaptoll.com and api.zaptoll.com even then. Nothing is charged on that refusal. The caller API key is not forwarded.';
     return {
       name: tool.name,
       title: tool.title,
-      description: `${tool.summary} Price: ${priceLabel(credits)} on a partner HTTP 200. A 401, 402, 5xx, timeout, or network error from ${tool.service} is refunded. ${testNote} ${balanceNote} ${authNote} Do not use it for live card charges, stock quotes, web search, or as proof a result is real. The JSON result matches outputSchema.`,
+      description: `${tool.summary} Price: ${priceLabel(credits)} when the partner returns HTTP 200. Any other partner response, including 401, 402, 403, 5xx, and timeouts, is refunded. Upstream timeout is ${UPSTREAM_TIMEOUT_MS / 1000} seconds. ${testNote} ${balanceNote} ${authNote} Do not use it for live card charges, stock quotes, web search, or as proof a result is real. The JSON result matches outputSchema.`,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
@@ -324,7 +488,7 @@ export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }
       inputSchema: {
         type: 'object',
         additionalProperties: false,
-        description: `Arguments for ${tool.name}. The server adds the signed receipt. Do not send a receipt or a secret.`,
+        description: `Arguments for ${tool.name}. ZapToll adds the signed receipt headers. Do not send a receipt, a signature, or an API key.`,
         properties: tool.inputProperties,
         required: tool.required,
       },
@@ -337,9 +501,9 @@ export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }
           service: { type: 'string', enum: [tool.service], description: 'Upstream service that accepted the receipt.', examples: [tool.service] },
           tool: { type: 'string', enum: [tool.name], description: 'Tool name on the receipt.', examples: [tool.name] },
           mode: { type: 'string', enum: ['test'], description: 'Always test. Live mode is not enabled.', examples: ['test'] },
-          receipt_id: { type: 'string', description: 'Receipt id ZapToll signed.', examples: ['rcpt_01J'] },
+          receipt_id: { type: 'string', description: 'Fresh receipt id for this call. Slipcheck treats the same id as single-use.', examples: ['rcpt_01J'] },
           partner_status: { type: 'integer', enum: [200], description: 'Upstream HTTP status. Non-200 calls are refunded and do not return this object.', examples: [200] },
-          result: { type: 'object', description: 'JSON body from the partner. Fieldpanel includes collected_by_fieldpanel_usd: 0 on a match.', examples: [{ collected_by_fieldpanel_usd: 0 }] },
+          result: { type: 'object', description: 'JSON body from the partner. Fieldpanel reports collected_by_fieldpanel_usd 0.', examples: [{ collected_by_fieldpanel_usd: 0 }] },
           ...billed,
         },
         required: ['object', 'service', 'tool', 'mode', 'receipt_id', 'partner_status', 'result', 'credits_charged', 'balance_credits', 'balance_usd', 'latency_ms', 'request_id'],
@@ -348,9 +512,24 @@ export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }
   });
 }
 
+const headlineExample = (size) => ({
+  arguments: {
+    stimulus_type: 'headline_ab',
+    audience: 'US adults who read market news',
+    panel_size: size,
+    variants: [
+      { id: 'A', text: 'Get the report before the open' },
+      { id: 'B', text: 'Morning report with five tickers' },
+    ],
+  },
+});
+
 export const PARTNER_EXAMPLES = {
-  customer_panel_test_120: { arguments: { stimulus: 'Longer headline: Get the report before the market opens' }, note: 'Test mode only. 5,000 credits ($5) for 120 synthetic personas. Refunded unless Fieldpanel returns 200.' },
-  customer_panel_test_360: { arguments: { stimulus: 'Shorter headline: Morning report', question: 'Which headline would you click?' }, note: 'Test mode only. 12,000 credits ($12) for 360 synthetic personas.' },
-  customer_panel_test_960: { arguments: { stimulus: 'Two headlines for a market brief' }, note: 'Test mode only. 25,000 credits ($25) for 960 synthetic personas. A new key starts at 5,000 credits, so this call needs a top-up.' },
-  slipcheck: { arguments: { text: 'Cafe North\n2026-12-16\nCoffee 4.50\nTotal 4.50' }, note: 'Test mode only. 30 credits ($0.03) per receipt. Refunded unless Slipcheck returns 200.' },
+  customer_panel_test_120: { ...headlineExample(120), note: 'Test mode only. panel_size must be 120. 5,000 credits ($5). Refunded unless Fieldpanel returns 200.' },
+  customer_panel_test_360: { ...headlineExample(360), note: 'Test mode only. panel_size must be 360. 12,000 credits ($12). A new key starts at 5,000 credits.' },
+  customer_panel_test_960: { ...headlineExample(960), note: 'Test mode only. panel_size must be 960. 25,000 credits ($25).' },
+  slipcheck: {
+    arguments: { image_base64: SAMPLE_IMAGE, kind: 'receipt' },
+    note: 'Test mode only. 30 credits ($0.03). image_base64 max 8 MB. Refunded unless Slipcheck returns 200.',
+  },
 };

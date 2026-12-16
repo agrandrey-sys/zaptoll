@@ -65,7 +65,7 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `customer_panel_test_120`: 5,000 credits ($5). TEST MODE ONLY. 120 synthetic personas. Not callable on zaptoll.com.
 - `customer_panel_test_360`: 12,000 credits ($12). TEST MODE ONLY. 360 synthetic personas.
 - `customer_panel_test_960`: 25,000 credits ($25). TEST MODE ONLY. 960 synthetic personas.
-- `slipcheck`: 30 credits ($0.03). TEST MODE ONLY. One receipt-text check.
+- `slipcheck`: 30 credits ($0.03). TEST MODE ONLY. One receipt image (image_base64, max 8 MB).
 - `wallet_balance`: free.
 
 Failed upstream calls are refunded. When credits run out the server answers 402 and charges nothing. Top up by card or with USDC on Solana: https://zaptoll.com/docs

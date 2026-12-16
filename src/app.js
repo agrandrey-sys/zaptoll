@@ -87,12 +87,12 @@ function parseAssets(raw) {
   return assets;
 }
 
-async function readRaw(req) {
+async function readRaw(req, maxBytes = 262144) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 262144) throw new HttpError(413, 'payload_too_large', 'Request body is too large.');
+    if (size > maxBytes) throw new HttpError(413, 'payload_too_large', 'Request body is too large.');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -280,7 +280,7 @@ export function createApp(overrides = {}) {
         send(200, publicConfig());
         return;
       }
-      const raw = await readRaw(req);
+      const raw = await readRaw(req, pathName === '/v1/slipcheck' ? 12 * 1024 * 1024 : 262144);
       let json = null;
       if (raw.length) {
         const contentType = String(req.headers['content-type'] || '');
@@ -538,6 +538,7 @@ export function createApp(overrides = {}) {
             partner: config.partner,
             fetchImpl: upstreamFetch,
             receiptId: newId('rcpt'),
+            idempotencyKey: readIdempotency(req),
           }),
         });
         send(result.status, result.body, result.headers);

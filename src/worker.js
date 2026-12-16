@@ -462,6 +462,7 @@ async function handleMcp(request, ctx) {
           partner: ctx.config.partner,
           fetchImpl: ctx.deps.fetchImpl,
           receiptId: newEdgeId('rcpt'),
+          idempotencyKey: readIdempotency(request),
         }));
       } else if (DATA_TOOL_MAP.has(name)) {
         const tool = DATA_TOOL_MAP.get(name);
@@ -835,6 +836,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         partner: config.partner,
         fetchImpl,
         receiptId: newEdgeId('rcpt'),
+        idempotencyKey: readIdempotency(request),
       }));
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
