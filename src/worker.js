@@ -15,7 +15,7 @@ import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
 import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
-import { PARTNER_BY_NAME, PARTNER_BY_PATH, parsePartnerInput, partnerConfigFromEnv, partnerPreflight, runPartnerTool } from './partner-tools.js';
+import { PARTNER_BY_NAME, PARTNER_BY_PATH, parsePartnerInput, partnerConfigFromEnv, partnerPreflight, preparePartnerHmac, runPartnerTool } from './partner-tools.js';
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
 import { MCP_TOOLS } from './mcp-tools.js';
@@ -165,15 +165,22 @@ function publicConfig(config) {
   };
 }
 
-async function requireKey(request, billing, config) {
+function readApiKey(request) {
   const header = request.headers.get('authorization') || '';
-  const raw = header.toLowerCase().startsWith('bearer ')
+  return header.toLowerCase().startsWith('bearer ')
     ? header.slice(7).trim()
     : (request.headers.get('x-api-key') || '').trim();
-  if (!raw) throw new HttpError(401, 'unauthorized', 'Missing API key. Get a free one (5,000 credits = $5, no card) with POST https://zaptoll.com/v1/keys, then send it as Authorization: Bearer <key>.');
-  const key = await billing.getKeyByHash(await sha256Hex(raw));
+}
+
+const MISSING_KEY = 'Missing API key. Get a free one (5,000 credits = $5, no card) with POST https://zaptoll.com/v1/keys, then send it as Authorization: Bearer <key>.';
+
+async function requireKey(request, billing, config) {
+  const raw = readApiKey(request);
+  if (!raw) throw new HttpError(401, 'unauthorized', MISSING_KEY);
+  const keyHash = await sha256Hex(raw);
+  const key = await billing.getKeyByHash(keyHash);
   if (!key) throw new HttpError(401, 'unauthorized', 'Invalid API key.');
-  const rate = hitLimit(`key:${key.id}`, config.rateLimitPerMin, 60_000);
+  const rate = hitLimit(`key:${keyHash}`, config.rateLimitPerMin, 60_000);
   if (!rate.ok) throw new HttpError(429, 'rate_limited', 'Too many requests. Slow down and retry.', { retry_after: rate.retryAfter });
   return key;
 }
@@ -301,6 +308,132 @@ async function metered(ctx, spec, exec) {
   }
 }
 
+function partnerChargeSpec(tool) {
+  const price = PRICES[tool.priceKey];
+  return { credits: price.credits, endpoint: price.path, method: 'POST' };
+}
+
+async function partnerIdempotencyResult(ctx, keyHash, idempotencyKey, spec, requestHash) {
+  const existing = await ctx.billing.findPartnerIdempotency(keyHash, idempotencyKey);
+  if (existing?.status === 200 && existing.endpoint === spec.endpoint && existing.request_hash === requestHash && existing.response_json) {
+    return {
+      status: 200,
+      body: JSON.parse(existing.response_json),
+      headers: { 'x-idempotent-replay': 'true' },
+    };
+  }
+  if (existing?.status === 200) {
+    throw new HttpError(409, 'idempotency_conflict', 'Idempotency-Key was already used for a different request.');
+  }
+  throw new HttpError(409, 'idempotency_in_progress', 'A request with this Idempotency-Key is still running.');
+}
+
+async function meterPartner(request, ctx, tool, input, exec) {
+  const rawKey = readApiKey(request);
+  if (!rawKey) throw new HttpError(401, 'unauthorized', MISSING_KEY);
+  const started = Date.now();
+  const spec = partnerChargeSpec(tool);
+  const idempotencyKey = readIdempotency(request);
+  const [keyHash, requestHash] = await Promise.all([
+    sha256Hex(rawKey),
+    fingerprintHash({ tool: tool.name, ...input }),
+    preparePartnerHmac(ctx.config.partner?.secret),
+  ]);
+  const rate = hitLimit(`key:${keyHash}`, ctx.config.rateLimitPerMin, 60_000);
+  if (!rate.ok) throw new HttpError(429, 'rate_limited', 'Too many requests. Slow down and retry.', { retry_after: rate.retryAfter });
+  const chargeArgs = {
+    keyHash,
+    credits: spec.credits,
+    endpoint: spec.endpoint,
+    method: spec.method,
+    requestId: ctx.requestId,
+    idemKey: idempotencyKey,
+    requestHash,
+  };
+  let decision = await ctx.billing.beginPartnerCharge(chargeArgs);
+  if (decision.type === 'idem_collision') {
+    return partnerIdempotencyResult(ctx, keyHash, idempotencyKey, spec, requestHash);
+  }
+  if (decision.type !== 'charged') {
+    const why = await ctx.billing.explainPartnerRejection({ ...chargeArgs });
+    if (why.type === 'unauthorized') throw new HttpError(401, 'unauthorized', 'Invalid API key.');
+    if (why.balance >= spec.credits) decision = await ctx.billing.beginPartnerCharge(chargeArgs);
+    if (decision.type === 'idem_collision') {
+      return partnerIdempotencyResult(ctx, keyHash, idempotencyKey, spec, requestHash);
+    }
+    if (decision.type !== 'charged') {
+      throw new HttpError(402, 'insufficient_credits', `This call costs ${spec.credits} credits. Balance is ${why.balance}.`, {
+        credits_required: spec.credits,
+        balance_credits: why.balance,
+        credits_charged: 0,
+        topup: '/v1/billing/stripe/checkout',
+        topup_usdc: '/v1/billing/usdc',
+        x402: 'Or pay per call in USDC without a key: GET /x402/token-verdict (token_verdict only).',
+      });
+    }
+  }
+  try {
+    const produced = await exec();
+    const latency = Date.now() - started;
+    const payload = {
+      ...produced,
+      credits_charged: spec.credits,
+      balance_credits: decision.balance,
+      balance_usd: creditsToUsd(decision.balance),
+      latency_ms: latency,
+      request_id: ctx.requestId,
+    };
+    ctx.scheduleBackground(() => ctx.billing.settlePartner({
+      ledgerId: decision.ledgerId,
+      status: 200,
+      latencyMs: latency,
+      keyId: decision.key.id,
+      idemKey: idempotencyKey,
+      responseJson: idempotencyKey ? JSON.stringify(payload) : null,
+    }));
+    return {
+      status: 200,
+      body: payload,
+      headers: {
+        'x-credits-charged': String(spec.credits),
+        'x-credits-balance': String(decision.balance),
+      },
+    };
+  } catch (err) {
+    const status = err instanceof HttpError ? err.status : 500;
+    const refundable = err instanceof HttpError ? err.refund === true : true;
+    const latency = Date.now() - started;
+    if (refundable) {
+      const balance = await ctx.billing.refund({
+        keyId: decision.key.id,
+        credits: spec.credits,
+        ledgerId: decision.ledgerId,
+        status,
+        latencyMs: latency,
+        idemKey: idempotencyKey,
+        meta: { refunded: true, error: err instanceof HttpError ? err.code : 'internal' },
+      });
+      if (err instanceof HttpError) {
+        err.extra = { ...err.extra, credits_charged: 0, balance_credits: balance };
+        throw err;
+      }
+      throw new HttpError(500, 'internal', 'The call failed and credits were refunded.', {
+        credits_charged: 0,
+        balance_credits: balance,
+      });
+    }
+    await ctx.billing.settlePartner({
+      ledgerId: decision.ledgerId,
+      status,
+      latencyMs: latency,
+      keyId: decision.key.id,
+      idemKey: idempotencyKey,
+      responseJson: null,
+    });
+    throw err;
+  }
+}
+
 async function serveAsset(request, env, url) {
   if (!env.ASSETS?.fetch) {
     if (url.pathname === '/' || url.pathname === '/index.html') {
@@ -355,9 +488,24 @@ async function handleMcp(request, ctx) {
   if (method === 'tools/list') return mcpResult(id, { tools: MCP_TOOLS }, stream);
   if (method === 'tools/call') {
     try {
-      const key = await requireKey(request, ctx.billing, ctx.config);
       const name = params?.name;
       const args = params?.arguments || {};
+      if (PARTNER_BY_NAME.has(name)) {
+        const tool = PARTNER_BY_NAME.get(name);
+        const input = parsePartnerInput(tool, args);
+        partnerPreflight(ctx.config.partner, new URL(request.url).hostname, tool);
+        const result = await meterPartner(request, ctx, tool, input, () => runPartnerTool({
+          tool,
+          input,
+          partner: ctx.config.partner,
+          fetchImpl: ctx.deps.fetchImpl,
+          receiptId: newEdgeId('rcpt'),
+          idempotencyKey: readIdempotency(request),
+        }));
+        const text = JSON.stringify(result.body, null, 2);
+        return mcpResult(id, { content: [{ type: 'text', text }], isError: result.status >= 400 }, stream);
+      }
+      const key = await requireKey(request, ctx.billing, ctx.config);
       const callCtx = { ...ctx, key, idempotencyKey: null };
       let result;
       if (name === 'wallet_balance') {
@@ -446,24 +594,6 @@ async function handleMcp(request, ctx) {
           method: 'GET',
           hash: await fingerprintHash(query),
         }, () => propertyLookup(query, ctx.deps.fetchImpl, ctx.config));
-      } else if (PARTNER_BY_NAME.has(name)) {
-        const tool = PARTNER_BY_NAME.get(name);
-        const input = parsePartnerInput(tool, args);
-        const price = PRICES[tool.priceKey];
-        partnerPreflight(ctx.config.partner, new URL(request.url).hostname, tool);
-        result = await metered(callCtx, {
-          credits: price.credits,
-          endpoint: price.path,
-          method: 'POST',
-          hash: await fingerprintHash({ tool: name, ...input }),
-        }, () => runPartnerTool({
-          tool,
-          input,
-          partner: ctx.config.partner,
-          fetchImpl: ctx.deps.fetchImpl,
-          receiptId: newEdgeId('rcpt'),
-          idempotencyKey: readIdempotency(request),
-        }));
       } else if (DATA_TOOL_MAP.has(name)) {
         const tool = DATA_TOOL_MAP.get(name);
         const query = tool.parse(args);
@@ -527,6 +657,19 @@ export async function handleRequest(request, env = {}, deps = {}) {
     providers,
     env,
     deps: { fetchImpl, resolveImpl, userAgent: 'ZapTollBot/1.0', screenshotImpl: deps.screenshotImpl, toMarkdownImpl: deps.toMarkdownImpl, retryDelayMs: deps.retryDelayMs },
+    scheduleBackground(fn) {
+      if (typeof deps.scheduleBackground === 'function') {
+        deps.scheduleBackground(fn);
+        return;
+      }
+      const promise = Promise.resolve().then(fn).catch((err) => {
+        console.log(JSON.stringify({
+          event: 'partner_settle_error',
+          message: err instanceof Error ? err.message.slice(0, 200) : 'settle failed',
+        }));
+      });
+      if (typeof deps.waitUntil === 'function') deps.waitUntil(promise);
+    },
   };
 
   try {
@@ -819,18 +962,10 @@ export async function handleRequest(request, env = {}, deps = {}) {
     }
     const partnerTool = request.method === 'POST' ? PARTNER_BY_PATH.get(url.pathname) : null;
     if (partnerTool) {
-      const key = await requireKey(request, billing, config);
+      if (!readApiKey(request)) throw new HttpError(401, 'unauthorized', MISSING_KEY);
       const input = parsePartnerInput(partnerTool, body || {});
-      const price = PRICES[partnerTool.priceKey];
       partnerPreflight(config.partner, url.hostname, partnerTool);
-      const result = await metered({
-        key, billing, requestId, idempotencyKey: readIdempotency(request),
-      }, {
-        credits: price.credits,
-        endpoint: price.path,
-        method: 'POST',
-        hash: await fingerprintHash({ tool: partnerTool.name, ...input }),
-      }, () => runPartnerTool({
+      const result = await meterPartner(request, ctx, partnerTool, input, () => runPartnerTool({
         tool: partnerTool,
         input,
         partner: config.partner,
@@ -1007,9 +1142,9 @@ export async function handleScheduled(_event, env = {}, deps = {}) {
 
 export default {
   async fetch(request, env, ctx) {
-    const response = await handleRequest(request, env);
-    if (ctx?.waitUntil) ctx.waitUntil(Promise.resolve());
-    return response;
+    return handleRequest(request, env, {
+      waitUntil: ctx?.waitUntil ? (promise) => ctx.waitUntil(promise) : undefined,
+    });
   },
   async scheduled(event, env, ctx) {
     const work = handleScheduled(event, env, { fetchImpl: ctx?.fetchImpl });

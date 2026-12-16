@@ -351,7 +351,11 @@ export async function sha256HexBytes(bytes) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function hmacSha256Hex(secret, payload) {
+const hmacKeyCache = new Map();
+
+export async function preparePartnerHmac(secret) {
+  if (!secret || hmacKeyCache.has(secret)) return;
+  if (hmacKeyCache.size >= 4) hmacKeyCache.clear();
   const key = await crypto.subtle.importKey(
     'raw',
     textEncoder.encode(secret),
@@ -359,6 +363,15 @@ async function hmacSha256Hex(secret, payload) {
     false,
     ['sign'],
   );
+  hmacKeyCache.set(secret, key);
+}
+
+async function hmacSha256Hex(secret, payload) {
+  let key = hmacKeyCache.get(secret);
+  if (!key) {
+    await preparePartnerHmac(secret);
+    key = hmacKeyCache.get(secret);
+  }
   const mac = await crypto.subtle.sign('HMAC', key, textEncoder.encode(payload));
   return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }

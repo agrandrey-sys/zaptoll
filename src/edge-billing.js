@@ -136,8 +136,103 @@ export function createEdgeBilling(db) {
       }
     },
 
-    async refund({ keyId, credits, ledgerId, status, latencyMs, meta }) {
+    // Partner hot path: one awaited batch (debit + in-flight ledger, and the
+    // idempotency claim when a key was sent). The success ledger update is not
+    // in this batch; the caller runs it after the response via waitUntil.
+    async beginPartnerCharge({ keyHash, credits, endpoint, method, requestId, idemKey, requestHash }) {
+      const now = new Date().toISOString();
+      const ledgerId = newEdgeId('led');
+      const statements = [
+        db.prepare(`
+          UPDATE api_keys
+          SET balance_credits = balance_credits - ?1, last_used_at = ?2
+          WHERE key_hash = ?3 AND balance_credits >= ?1
+          RETURNING id, label, key_prefix, key_hash, balance_credits, created_at, last_used_at
+        `).bind(credits, now, keyHash),
+        db.prepare(`
+          INSERT INTO ledger (
+            id, key_id, timestamp, endpoint, method, status, latency_ms,
+            credits_charged, balance_after, request_id, entry_type, meta
+          )
+          SELECT ?1, id, ?2, ?3, ?4, 102, 0, ?5, balance_credits, ?6, 'usage', NULL
+          FROM api_keys
+          WHERE key_hash = ?7 AND changes() > 0
+        `).bind(ledgerId, now, endpoint, method, credits, requestId, keyHash),
+      ];
+      if (idemKey) {
+        statements.push(db.prepare(`
+          INSERT INTO idempotency (key_id, idem_key, endpoint, request_hash, status, response_json, created_at)
+          SELECT id, ?1, ?2, ?3, 0, '', ?4
+          FROM api_keys
+          WHERE key_hash = ?5 AND changes() > 0
+        `).bind(idemKey, endpoint, requestHash, now, keyHash));
+      }
+      let results;
+      try {
+        results = await batch(statements);
+      } catch (err) {
+        if (idemKey && isUnique(err)) return { type: 'idem_collision' };
+        throw err;
+      }
+      const key = results[0]?.results?.[0];
+      if (!key) return { type: 'rejected' };
+      return { type: 'charged', key, balance: key.balance_credits, ledgerId };
+    },
+
+    async explainPartnerRejection({ keyHash, credits, endpoint, method, requestId }) {
+      const now = new Date().toISOString();
       const results = await batch([
+        db.prepare('SELECT id, balance_credits FROM api_keys WHERE key_hash = ?').bind(keyHash),
+        db.prepare(`
+          INSERT INTO ledger (
+            id, key_id, timestamp, endpoint, method, status, latency_ms,
+            credits_charged, balance_after, request_id, entry_type, meta
+          )
+          SELECT ?1, id, ?2, ?3, ?4, 402, 0, 0, balance_credits, ?5, 'usage', ?6
+          FROM api_keys
+          WHERE key_hash = ?7 AND balance_credits < ?8
+        `).bind(
+          newEdgeId('led'),
+          now,
+          endpoint,
+          method,
+          requestId,
+          JSON.stringify({ credits_required: credits }),
+          keyHash,
+          credits,
+        ),
+      ]);
+      const row = results[0]?.results?.[0];
+      if (!row) return { type: 'unauthorized' };
+      return { type: 'insufficient', balance: row.balance_credits };
+    },
+
+    async findPartnerIdempotency(keyHash, idemKey) {
+      return db.prepare(`
+        SELECT i.endpoint, i.request_hash, i.status, i.response_json
+        FROM idempotency i
+        JOIN api_keys k ON k.id = i.key_id
+        WHERE k.key_hash = ? AND i.idem_key = ?
+      `).bind(keyHash, idemKey).first();
+    },
+
+    async settlePartner({ ledgerId, status, latencyMs, keyId, idemKey, responseJson }) {
+      const statements = [
+        db.prepare('UPDATE ledger SET status = ?, latency_ms = ? WHERE id = ? AND status = 102')
+          .bind(status, latencyMs, ledgerId),
+      ];
+      if (idemKey && typeof responseJson === 'string') {
+        statements.push(db.prepare(`
+          UPDATE idempotency
+          SET status = ?, response_json = ?
+          WHERE key_id = ? AND idem_key = ? AND status = 0
+        `).bind(status, responseJson, keyId, idemKey));
+      }
+      await batch(statements);
+    },
+
+    async refund({ keyId, credits, ledgerId, status, latencyMs, meta, idemKey = null }) {
+      const statements = [
         db.prepare(`
           UPDATE api_keys SET balance_credits = balance_credits + ?1 WHERE id = ?2
           RETURNING balance_credits
@@ -149,7 +244,11 @@ export function createEdgeBilling(db) {
               meta = ?4
           WHERE id = ?5
         `).bind(status, latencyMs, keyId, JSON.stringify(meta), ledgerId),
-      ]);
+      ];
+      if (idemKey) {
+        statements.push(db.prepare('DELETE FROM idempotency WHERE key_id = ? AND idem_key = ?').bind(keyId, idemKey));
+      }
+      const results = await batch(statements);
       return results[0]?.results?.[0]?.balance_credits;
     },
 
