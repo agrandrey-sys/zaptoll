@@ -18,7 +18,8 @@ import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, 
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
 import { MCP_TOOLS } from './mcp-tools.js';
-import { AGENT_INSTRUCTIONS, renderSite } from './site.js';
+import { AGENT_INSTRUCTIONS, renderSite, renderTrackRecordPage } from './site.js';
+import { cachedVerdictTrackRecord, TRACK_RECORD_JSON, TRACK_RECORD_PATH } from './track-record.js';
 import { createCheckoutSession } from './stripe.js';
 import { VERSION } from './version.js';
 
@@ -86,6 +87,8 @@ function configFromEnv(env) {
     x402Solana: String(env.X402_SOLANA || 'auto').trim(),
     x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
+    cdpApiKeyId: String(env.CDP_API_KEY_ID || '').trim(),
+    cdpApiKeySecret: String(env.CDP_API_KEY_SECRET || '').trim(),
     metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),
   };
 }
@@ -544,6 +547,18 @@ export async function handleRequest(request, env = {}, deps = {}) {
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_PATH) {
       return await handleX402(request, url, { config, env, fetchImpl, requestId });
+    }
+    if (request.method === 'GET' && url.pathname === TRACK_RECORD_JSON) {
+      const record = await cachedVerdictTrackRecord(env.DB);
+      return jsonResponse(record, record.available ? 200 : 503, { 'cache-control': 'public, max-age=300', 'x-request-id': requestId });
+    }
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === TRACK_RECORD_PATH) {
+      const record = await cachedVerdictTrackRecord(env.DB);
+      const page = renderTrackRecordPage(record);
+      return new Response(request.method === 'HEAD' ? null : page.body, {
+        status: 200,
+        headers: { 'content-type': page.contentType, 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff', ...CORS },
+      });
     }
     if (request.method === 'GET' && url.pathname === '/v1/demo/status') {
       const ip = request.headers.get('cf-connecting-ip') || 'unknown';

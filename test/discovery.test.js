@@ -223,6 +223,15 @@ test('homepage and site pages link to the Glama listing', async () => {
   assert.match(docs.text, /badges\/score\.svg/);
 });
 
+test('402index domain verification is the exact token as text/plain', async () => {
+  const token = '41804756a831eaf56fe13b744da531ea3e907102e58aad6658922282b0d67b02';
+  const res = await workerCall('/.well-known/402index-verify.txt');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/plain');
+  assert.equal(res.text, token);
+  assert.equal(Buffer.from(res.bytes).toString('utf8'), token);
+});
+
 test('Glama claim is served at both well-known paths ahead of MCP', async () => {
   for (const p of ['/.well-known/glama.json', '/mcp/.well-known/glama.json']) {
     const res = await handleRequest(new Request('https://zaptoll.com' + p), workerEnv(createMemoryD1()));

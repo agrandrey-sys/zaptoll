@@ -185,7 +185,7 @@ export function buildOpenAPI(starterCredits) {
       '/x402/token-verdict': {
         get: {
           summary: 'token_verdict paid per request with x402 (no API key)',
-          description: 'Returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1 JSON body asking for $0.02 USDC on each ready network (Base and/or Solana, listed in accepts). Returns 503 x402_unavailable when no network is ready. Retry with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1). Verified and settled through the PayAI facilitator; if the verdict fails the payment is not settled. A risk signal, not financial advice.',
+          description: 'Returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1 JSON body asking for $0.02 USDC on each ready network (Base and/or Solana, listed in accepts). Returns 503 x402_unavailable when no network is ready. Retry with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1). Settled through the Coinbase CDP facilitator when CDP_API_KEY_ID and CDP_API_KEY_SECRET are set (the 402 then includes Bazaar discovery metadata). Otherwise settled through PayAI. If the verdict fails the payment is not settled. A risk signal, not financial advice.',
           parameters: [
             { name: 'address', in: 'query', required: true, schema: { type: 'string', examples: ['JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'] }, description: 'Token mint or contract, or wallet address.' },
             { name: 'chain', in: 'query', schema: { type: 'string', enum: ['solana', 'ethereum', 'base', 'bsc', 'arbitrum', 'polygon'] }, description: 'Chain; defaults from the address format.' },
