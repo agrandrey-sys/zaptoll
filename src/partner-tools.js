@@ -432,11 +432,88 @@ async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, ide
     [RECEIPT_HEADER]: JSON.stringify(receipt),
     [SIGNATURE_HEADER]: `t=${timestampSec},v1=${await hmacSha256Hex(secret, payload)}`,
   };
-  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+  // Fieldpanel stores the full report in KV before it responds, and stores it
+  // again when Idempotency-Key is present. Slipcheck's body is small, so the
+  // header stays. ZapToll still claims the key itself, so a retry is not charged twice.
+  if (idempotencyKey && tool.service !== 'fieldpanel') headers['Idempotency-Key'] = idempotencyKey;
   return { raw, headers };
 }
 
-export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey = null }) {
+const PARTNER_RETAIN_BYTES = 16 * 1024;
+
+export function streamPartnerSuccess({ upstream, meta, tail, headers, onRetained }) {
+  const encoder = new TextEncoder();
+  const prefix = `${JSON.stringify(meta).slice(0, -1)},"result":`;
+  const suffix = `,${JSON.stringify(tail).slice(1)}`;
+  let retained = [];
+  let retainedBytes = 0;
+  let dropped = false;
+  let finished = false;
+  const finish = () => {
+    if (finished || typeof onRetained !== 'function') return;
+    finished = true;
+    if (dropped) {
+      onRetained(null);
+      return;
+    }
+    const raw = new TextDecoder().decode(concatBytes(retained));
+    onRetained(raw.length ? raw : 'null');
+  };
+  if (!upstream) {
+    finish();
+    return new Response(`${prefix}null${suffix}`, { status: 200, headers });
+  }
+  const reader = upstream.getReader();
+  const stream = new ReadableStream({
+    async start(controller) {
+      controller.enqueue(encoder.encode(prefix));
+      try {
+        let any = false;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || !value.byteLength) continue;
+          any = true;
+          controller.enqueue(value);
+          if (!dropped) {
+            retainedBytes += value.byteLength;
+            if (retainedBytes > PARTNER_RETAIN_BYTES) {
+              dropped = true;
+              retained = [];
+            } else {
+              retained.push(value);
+            }
+          }
+        }
+        if (!any) controller.enqueue(encoder.encode('null'));
+        controller.enqueue(encoder.encode(suffix));
+        controller.close();
+        finish();
+      } catch (err) {
+        finish();
+        controller.error(err);
+      }
+    },
+    cancel() {
+      finish();
+      return reader.cancel();
+    },
+  });
+  return new Response(stream, { status: 200, headers });
+}
+
+function concatBytes(parts) {
+  const size = parts.reduce((sum, part) => sum + part.byteLength, 0);
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.byteLength;
+  }
+  return out;
+}
+
+async function fetchPartner({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey }) {
   const url = upstreamUrl(partner, tool);
   const timeoutMs = partner.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
   const signed = await signedReceiptHeaders({
@@ -450,26 +527,71 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
   try {
-    response = await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       method: 'POST',
       headers: signed.headers,
       body: signed.raw,
       signal: controller.signal,
     });
+    if (response.status !== 200) {
+      clearTimeout(timer);
+      try { await response.body?.cancel(); } catch { /* already closed */ }
+      const code = response.status === 401 ? 'partner_unauthorized' : response.status === 402 ? 'partner_price_mismatch' : response.status === 403 ? 'partner_forbidden' : 'partner_rejected';
+      partnerError(502, code, `${tool.service} returned HTTP ${response.status}. Credits were refunded.`);
+    }
+    const upstream = response.body;
+    if (upstream) {
+      const reader = upstream.getReader();
+      const wrapped = new ReadableStream({
+        async pull(controllerOut) {
+          try {
+            const chunk = await reader.read();
+            if (chunk.done) {
+              clearTimeout(timer);
+              controllerOut.close();
+              return;
+            }
+            controllerOut.enqueue(chunk.value);
+          } catch (err) {
+            clearTimeout(timer);
+            controllerOut.error(err);
+          }
+        },
+        cancel(reason) {
+          clearTimeout(timer);
+          return reader.cancel(reason);
+        },
+      });
+      return { upstream: wrapped, mode: partner.mode === 'live' ? 'live' : 'test', receiptId, tool };
+    }
+    clearTimeout(timer);
+    return { upstream: null, mode: partner.mode === 'live' ? 'live' : 'test', receiptId, tool };
   } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof HttpError) throw err;
     const aborted = err?.name === 'AbortError' || err?.name === 'TimeoutError';
     if (aborted) partnerError(504, 'partner_timeout', `${tool.service} did not answer within ${timeoutMs} ms. Credits were refunded.`);
     partnerError(502, 'partner_unreachable', `${tool.service} could not be reached. Credits were refunded.`);
-  } finally {
-    clearTimeout(timer);
   }
-  const text = await response.text();
-  if (response.status !== 200) {
-    const code = response.status === 401 ? 'partner_unauthorized' : response.status === 402 ? 'partner_price_mismatch' : response.status === 403 ? 'partner_forbidden' : 'partner_rejected';
-    partnerError(502, code, `${tool.service} returned HTTP ${response.status}. Credits were refunded.`);
-  }
+}
+
+export async function openPartnerCall(args) {
+  const opened = await fetchPartner(args);
+  return {
+    object: 'partner_result',
+    service: args.tool.service,
+    tool: args.tool.name,
+    mode: opened.mode,
+    receipt_id: opened.receiptId,
+    partner_status: 200,
+    upstream: opened.upstream,
+  };
+}
+
+export async function runPartnerTool(args) {
+  const opened = await openPartnerCall(args);
+  const text = opened.upstream ? await new Response(opened.upstream).text() : '';
   let result;
   try {
     result = text ? JSON.parse(text) : {};
@@ -478,11 +600,11 @@ export async function runPartnerTool({ tool, input, partner, fetchImpl, receiptI
   }
   if (!result || typeof result !== 'object' || Array.isArray(result)) result = { value: result };
   return {
-    object: 'partner_result',
-    service: tool.service,
-    tool: tool.name,
-    mode: partner.mode === 'live' ? 'live' : 'test',
-    receipt_id: receiptId,
+    object: opened.object,
+    service: opened.service,
+    tool: opened.tool,
+    mode: opened.mode,
+    receipt_id: opened.receipt_id,
     partner_status: 200,
     result,
   };

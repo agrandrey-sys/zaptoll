@@ -15,7 +15,7 @@ import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
 import { assertEntityQuery, refreshSecTickersIfStale } from './edgar.js';
 import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument, usdToCredits, wholeCents } from './prices.js';
-import { PARTNER_BY_NAME, PARTNER_BY_PATH, parsePartnerInput, partnerConfigFromEnv, partnerPreflight, preparePartnerHmac, runPartnerTool } from './partner-tools.js';
+import { PARTNER_BY_NAME, PARTNER_BY_PATH, openPartnerCall, parsePartnerInput, partnerConfigFromEnv, partnerPreflight, preparePartnerHmac, streamPartnerSuccess } from './partner-tools.js';
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
 import { MCP_TOOLS } from './mcp-tools.js';
@@ -373,32 +373,64 @@ async function meterPartner(request, ctx, tool, input, exec) {
     }
   }
   try {
-    const produced = await exec();
+    const opened = await exec();
     const latency = Date.now() - started;
-    const payload = {
-      ...produced,
+    const meta = {
+      object: opened.object,
+      service: opened.service,
+      tool: opened.tool,
+      mode: opened.mode,
+      receipt_id: opened.receipt_id,
+      partner_status: 200,
+    };
+    const tail = {
       credits_charged: spec.credits,
       balance_credits: decision.balance,
       balance_usd: creditsToUsd(decision.balance),
       latency_ms: latency,
       request_id: ctx.requestId,
     };
-    ctx.scheduleBackground(() => ctx.billing.settlePartner({
-      ledgerId: decision.ledgerId,
-      status: 200,
-      latencyMs: latency,
-      keyId: decision.key.id,
-      idemKey: idempotencyKey,
-      responseJson: idempotencyKey ? JSON.stringify(payload) : null,
-    }));
-    return {
-      status: 200,
-      body: payload,
-      headers: {
-        'x-credits-charged': String(spec.credits),
-        'x-credits-balance': String(decision.balance),
-      },
+    let resolveRetained;
+    const retained = new Promise((resolve) => { resolveRetained = resolve; });
+    const headers = {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'x-request-id': ctx.requestId,
+      'x-credits-charged': String(spec.credits),
+      'x-credits-balance': String(decision.balance),
+      ...CORS,
     };
+    const streamed = streamPartnerSuccess({
+      upstream: opened.upstream,
+      meta,
+      tail,
+      headers,
+      onRetained: resolveRetained,
+    });
+    ctx.scheduleBackground(async () => {
+      const rawResult = await retained;
+      let result = null;
+      let resultRetained = false;
+      if (rawResult != null) {
+        try {
+          result = JSON.parse(rawResult);
+          resultRetained = true;
+        } catch {
+          result = null;
+        }
+      }
+      const replay = { ...meta, result, result_retained: resultRetained, ...tail };
+      await ctx.billing.settlePartner({
+        ledgerId: decision.ledgerId,
+        status: 200,
+        latencyMs: latency,
+        keyId: decision.key.id,
+        idemKey: idempotencyKey,
+        responseJson: idempotencyKey ? JSON.stringify(replay) : null,
+      });
+    });
+    return { streamed };
   } catch (err) {
     const status = err instanceof HttpError ? err.status : 500;
     const refundable = err instanceof HttpError ? err.refund === true : true;
@@ -494,7 +526,7 @@ async function handleMcp(request, ctx) {
         const tool = PARTNER_BY_NAME.get(name);
         const input = parsePartnerInput(tool, args);
         partnerPreflight(ctx.config.partner, new URL(request.url).hostname, tool);
-        const result = await meterPartner(request, ctx, tool, input, () => runPartnerTool({
+        const result = await meterPartner(request, ctx, tool, input, () => openPartnerCall({
           tool,
           input,
           partner: ctx.config.partner,
@@ -502,7 +534,7 @@ async function handleMcp(request, ctx) {
           receiptId: newEdgeId('rcpt'),
           idempotencyKey: readIdempotency(request),
         }));
-        const text = JSON.stringify(result.body, null, 2);
+        const text = result.streamed ? await result.streamed.text() : JSON.stringify(result.body, null, 2);
         return mcpResult(id, { content: [{ type: 'text', text }], isError: result.status >= 400 }, stream);
       }
       const key = await requireKey(request, ctx.billing, ctx.config);
@@ -965,7 +997,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!readApiKey(request)) throw new HttpError(401, 'unauthorized', MISSING_KEY);
       const input = parsePartnerInput(partnerTool, body || {});
       partnerPreflight(config.partner, url.hostname, partnerTool);
-      const result = await meterPartner(request, ctx, partnerTool, input, () => runPartnerTool({
+      const result = await meterPartner(request, ctx, partnerTool, input, () => openPartnerCall({
         tool: partnerTool,
         input,
         partner: config.partner,
@@ -973,6 +1005,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         receiptId: newEdgeId('rcpt'),
         idempotencyKey: readIdempotency(request),
       }));
+      if (result.streamed) return result.streamed;
       return jsonResponse(result.body, result.status, { 'x-request-id': requestId, ...result.headers });
     }
     if (request.method === 'GET' && url.pathname === '/v1/property/lookup') {

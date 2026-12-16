@@ -216,6 +216,77 @@ test('partner refunds stay on the awaited path and concurrent calls cannot overs
   assert.equal(db.sqlite.prepare('SELECT balance_credits FROM api_keys WHERE id = ?').get(idemKey.id).balance_credits, 5000);
 });
 
+test('Fieldpanel streams the report and still awaits one D1 round trip', async () => {
+  const db = createMemoryD1();
+  const stats = instrument(db);
+  const key = await issue(db);
+  const background = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const encoder = new TextEncoder();
+  const seen = [];
+  const fetchImpl = async (url, init) => {
+    seen.push({ url, headers: init.headers });
+    const body = new ReadableStream({
+      async start(controller) {
+        controller.enqueue(encoder.encode('{"panel_size_drawn":120,"people":['));
+        await gate;
+        controller.enqueue(encoder.encode('"p","q"]}'));
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  stats.awaited = 0;
+  try {
+  const pending = handleRequest(new Request('https://preview.zaptoll.test/v1/fieldpanel/customer-panel-test-120', {
+    method: 'POST',
+    headers: {
+      authorization: key.authorization,
+      'content-type': 'application/json',
+      'cf-connecting-ip': '203.0.113.50',
+      'idempotency-key': 'panel-stream',
+    },
+    body: JSON.stringify({
+      stimulus_type: 'headline_ab',
+      audience: 'US adults who read market news',
+      panel_size: 120,
+      variants: [
+        { id: 'A', text: 'Get the report before the open' },
+        { id: 'B', text: 'Morning report with five tickers' },
+      ],
+    }),
+  }), { DB: db, ...partnerEnv() }, {
+    fetchImpl,
+    scheduleBackground: (fn) => background.push(fn),
+  });
+  const early = await Promise.race([
+    pending.then((response) => ({ kind: 'response', response })),
+    new Promise((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 80)),
+  ]);
+  assert.equal(early.kind, 'response');
+  assert.equal(stats.awaited, 1);
+  assert.equal(seen[0].headers['Idempotency-Key'], undefined);
+  const reader = early.response.body.getReader();
+  const first = await reader.read();
+  assert.match(new TextDecoder().decode(first.value), /"service":"fieldpanel"/);
+  release();
+  let rest = '';
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    rest += new TextDecoder().decode(chunk.value);
+  }
+  const json = JSON.parse(`${new TextDecoder().decode(first.value)}${rest}`);
+  assert.equal(json.credits_charged, 5000);
+  assert.equal(json.result.panel_size_drawn, 120);
+  assert.deepEqual(json.result.people, ['p', 'q']);
+  assert.equal(background.length, 1);
+  } finally {
+    release();
+  }
+});
+
 test('injected D1 delay stays under 200 ms p50 on the partner hot path', async () => {
   const db = createMemoryD1();
   const stats = instrument(db);

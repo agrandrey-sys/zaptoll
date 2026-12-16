@@ -329,7 +329,7 @@ test('test mode is required, panel_size must match, and failures refund', async 
   assert.equal(panelCall.json.credits_charged, 5000);
   assert.equal(panelCall.json.balance_credits, 0);
   assert.equal(panel.seen[0].url, 'https://fieldpanel.test/v1/tests');
-  assert.equal(panel.seen[0].headers['Idempotency-Key'], 'panel-120');
+  assert.equal(panel.seen[0].headers['Idempotency-Key'], undefined);
   assert.equal(panel.seen[0].headers.Authorization, undefined);
   const sent = JSON.parse(panel.seen[0].body);
   assert.equal(sent.panel_size, 120);
@@ -357,7 +357,7 @@ test('test mode is required, panel_size must match, and failures refund', async 
     fetchImpl: mcp.fetchImpl,
   });
   assert.equal(mcpCall.json.result.isError, false);
-  assert.match(mcpCall.json.result.content[0].text, /"credits_charged": 30/);
+  assert.match(mcpCall.json.result.content[0].text, /"credits_charged": ?30/);
   assert.equal(await balance(db, key.authorization), 4940);
 });
 
@@ -392,7 +392,7 @@ test('the node server signs a Fieldpanel receipt and refunds a non-200', async (
     const wallet = await (await fetch(`${ctx.base}/v1/wallet`, { headers: { authorization: `Bearer ${key.api_key}` } })).json();
     assert.equal(wallet.balance_credits, 5000);
     assert.equal(seen[0].url, 'https://fieldpanel.test/v1/tests');
-    assert.equal(seen[0].headers['Idempotency-Key'], 'node-panel');
+    assert.equal(seen[0].headers['Idempotency-Key'], undefined);
     assert.equal(seen[0].headers.authorization, undefined);
     assert.equal(fieldpanelVerify({
       rawBody: seen[0].body,
@@ -442,7 +442,7 @@ test('live mode signs mode live on production hosts and disables a bad config', 
     assert.equal(receipt.tool, 'customer_panel_test_120');
     assert.equal(receipt.credits, 5000);
     assert.equal(mock.seen[0].headers.Authorization, undefined);
-    assert.equal(mock.seen[0].headers['Idempotency-Key'], 'live-panel');
+    assert.equal(mock.seen[0].headers['Idempotency-Key'], undefined);
     assert.equal(mock.seen[0].url, 'https://fieldpanel.test/v1/tests');
     assert.equal(fieldpanelVerify({
       rawBody: mock.seen[0].body,
