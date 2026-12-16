@@ -228,8 +228,8 @@ test('402index domain verification is the exact token as text/plain', async () =
   const res = await workerCall('/.well-known/402index-verify.txt');
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'text/plain');
-  assert.equal(res.text, token + '\n');
-  assert.equal(Buffer.from(res.bytes).toString('utf8'), token + '\n');
+  assert.equal(res.text, token);
+  assert.equal(Buffer.from(res.bytes).toString('utf8'), token);
 });
 
 test('Glama claim is served at both well-known paths ahead of MCP', async () => {

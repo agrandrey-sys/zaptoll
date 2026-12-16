@@ -1370,7 +1370,7 @@ Sitemap: ${ORIGIN}/sitemap.xml
 `;
 }
 
-/** 402index domain claim. Body is this token plus one newline. Nothing else. */
+/** 402index domain claim. Body is exactly this token: no newline, nothing else. */
 export const INDEX_402_VERIFY = '41804756a831eaf56fe13b744da531ea3e907102e58aad6658922282b0d67b02';
 
 export function renderSite(pathname, { starterCredits = 5000 } = {}) {
@@ -1404,7 +1404,7 @@ export function renderSite(pathname, { starterCredits = 5000 } = {}) {
     return { contentType: 'text/plain; charset=utf-8', cacheControl: 'public, max-age=3600', body: robotsTxt() };
   }
   if (pathname === '/.well-known/402index-verify.txt') {
-    return { contentType: 'text/plain', cacheControl: 'public, max-age=300', body: INDEX_402_VERIFY + '\n' };
+    return { contentType: 'text/plain', cacheControl: 'public, max-age=300', body: INDEX_402_VERIFY };
   }
   if (pathname === '/icon.svg' || pathname === '/favicon.svg') {
     return { contentType: 'image/svg+xml', cacheControl: 'public, max-age=86400', body: iconSvg };
