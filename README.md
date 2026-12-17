@@ -277,7 +277,7 @@ Copy `.env.example`. The process reads the environment directly. There is no dot
 | `SEC_USER_AGENT` | a placeholder | EDGAR requires a descriptive User-Agent with contact info |
 | `STRIPE_SECRET_KEY` | empty | Enables `POST /v1/billing/stripe/checkout` |
 | `STRIPE_WEBHOOK_SECRET` | empty | Verifies `Stripe-Signature` on `POST /v1/billing/stripe/webhook` |
-| `STRIPE_WEBHOOK_SECRET_PREVIOUS` | empty | Optional. The old Stripe account's webhook secret, kept for a while when moving to a new Stripe account so in-flight payments still credit |
+| `STRIPE_WEBHOOK_SECRET_NORTHWEST` | empty | Optional. Signing secret of the Northwest Enterprises Stripe account's webhook. `STRIPE_WEBHOOK_SECRET` stays the original account's secret; an event signed by either is accepted (event ids are deduplicated, so nothing credits twice) |
 | `USDC_WEBHOOK_SECRET` | empty | Verifies `X-Zaptoll-Signature` on `POST /v1/billing/usdc/webhook` |
 | `USDC_SOLANA_DEPOSIT_ADDRESS` / `USDC_BASE_DEPOSIT_ADDRESS` | empty | Solana address the Worker cron watches (and shows in `/v1/config`). Base is display-only and still uses the webhook |
 | `SOLANA_RPC_URL` | `https://api.mainnet-beta.solana.com` | JSON-RPC for the Worker’s built-in Solana USDC watcher |

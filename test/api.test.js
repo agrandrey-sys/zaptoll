@@ -338,6 +338,39 @@ test('sandbox can be disabled and test ping is hidden', async () => {
   }
 });
 
+test('node app: stripe webhook accepts the original and Northwest secrets, dedupes by event id', async () => {
+  const ctx = await startApp({
+    stripeSecretKey: 'sk_test_123',
+    stripeWebhookSecret: 'whsec_orig',
+    stripeWebhookSecretNorthwest: 'whsec_nw',
+    upstreamFetch: async (url) => mockUpstream(url),
+  });
+  try {
+    const created = await issueKey(ctx.base);
+    const mk = (id) => JSON.stringify({
+      id,
+      type: 'checkout.session.completed',
+      data: { object: { id: 'cs_x', payment_status: 'paid', amount_total: 250, metadata: { key_id: created.key_id, credits: '2500' } } },
+    });
+    const post = (ev, secret) => fetch(ctx.base + '/v1/billing/stripe/webhook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'stripe-signature': signBody(secret, ev) },
+      body: ev,
+    });
+    const o = mk('evt_o1');
+    const n = mk('evt_n1');
+    assert.equal((await post(o, 'whsec_orig')).status, 200);
+    const nb = await (await post(n, 'whsec_nw')).json();
+    assert.equal(nb.duplicate, false);
+    const again = await (await post(n, 'whsec_nw')).json();
+    assert.equal(again.duplicate, true);
+    assert.equal(again.balance_credits, nb.balance_credits);
+    assert.equal((await post(mk('evt_bad'), 'whsec_nope')).status, 400);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('stripe and usdc webhooks verify signatures and credit once', async () => {
   let stripeBody = '';
   const ctx = await startApp({
