@@ -194,6 +194,18 @@ export function buildOpenAPI(starterCredits) {
           responses: { '200': { description: 'Verdict, with PAYMENT-RESPONSE (v2) or X-PAYMENT-RESPONSE (v1) receipt header' }, '400': { description: 'Invalid input (no payment asked)' }, '402': { description: 'Payment required or not accepted' } },
         },
       },
+      '/x402/verify': {
+        get: {
+          summary: 'verify_asset paid per request with x402 (no API key)',
+          description: 'Same check as GET /v1/verify, paid with $0.05 USDC per request. Returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1 JSON body listing each ready network (Base and/or Solana) in accepts. Returns 503 x402_unavailable when no network is ready and 404 when the route is switched off. Retry with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1). Input is validated before any payment is requested. If the check fails the payment is not settled. A screening signal, not advice.',
+          parameters: [
+            { name: 'target', in: 'query', required: true, schema: { type: 'string', examples: ['233 S Wacker Dr, Chicago, IL 60606', 'AAPL'] }, description: 'A full US street address or 5-digit ZIP, a US stock ticker, or a crypto token or wallet address.' },
+            { name: 'type', in: 'query', schema: { type: 'string', enum: ['auto', 'property', 'stock', 'crypto'], default: 'auto' }, description: 'What the target is; detected when omitted.' },
+            { name: 'chain', in: 'query', schema: { type: 'string', enum: ['solana', 'ethereum', 'base', 'bsc', 'arbitrum', 'polygon'] }, description: 'Crypto only.' },
+          ],
+          responses: { '200': { description: 'Verdict envelope, with PAYMENT-RESPONSE (v2) or X-PAYMENT-RESPONSE (v1) receipt header' }, '400': { description: 'Invalid input (no payment asked)' }, '402': { description: 'Payment required or not accepted' } },
+        },
+      },
       '/health/deep': {
         get: { summary: 'Deep health: 200 when D1 and Solana RPC work (503 otherwise); status degraded when DexScreener is rate limited. Cached 30 s.' },
       },

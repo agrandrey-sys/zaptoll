@@ -312,6 +312,18 @@ export const TOOL_CARDS = [
     page: null,
   },
   {
+    tool: 'verify_asset',
+    name: 'Verify anything (due diligence)',
+    plain: 'One call, one verdict. Send a US street address or ZIP, a stock ticker, or a crypto token address. ZapToll fans out in parallel across its own checks (flood, hazards, insurance, permits and price trends for a property; quote, SEC red flags, financials, insider trades and earnings for a stock; the full token risk grade for crypto) and returns clear, caution or high_risk with plain flags, a section breakdown, sources, and what could not be checked.',
+    useFor: 'one-shot due diligence before a deal, a trade or a loan',
+    input: { target: '233 S Wacker Dr, Chicago, IL 60606' },
+    output: { type: 'property', subject: { matched_address: '233 S WACKER DR, CHICAGO, IL, 60606' }, verdict: { level: 'caution', flags: [{ severity: 'info', message: 'Estimated homeowners insurance about $1.7K a year (an estimate, not a quote).' }] }, sections: { hazards: { status: 'ok' }, building_permits: { status: 'ok' }, market_trends: { status: 'ok' } }, missing: [] },
+    priceKey: 'verifyAsset',
+    measured: 'about 2 to 8 s, depending on the slowest public source',
+    rest: 'GET /v1/verify?target=233%20S%20Wacker%20Dr,%20Chicago,%20IL%2060606',
+    page: null,
+  },
+  {
     tool: 'wallet_balance',
     name: 'Balance check',
     plain: 'How much credit your key has left. Free, so an agent can check before it spends.',

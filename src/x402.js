@@ -2,6 +2,8 @@ import { CdpKeyError, cdpJwt } from './cdp-auth.js';
 import { HttpError } from './errors.js';
 import { recordX402Acceptance, termsHeaders, termsInfo } from './terms.js';
 import { UPSTREAM_HOSTS } from './upstream.js';
+import { DATA_TOOL_MAP } from './data-tools.js';
+import { parseVerifyArgs, VERIFY_DISCLAIMER } from './verify.js';
 import { DEFAULT_SOLANA_RPC, logVerdict, parseTokenVerdictArgs, tokenVerdictTool, VERDICT_DISCLAIMER } from './token-verdict.js';
 
 /**
@@ -94,11 +96,11 @@ export function bazaarDiscoveryExtension() {
   };
 }
 
-export function resourceInfo(resourceUrl, { discover = false } = {}) {
-  const resource = { url: resourceUrl, description: DESCRIPTION, mimeType: 'application/json' };
+export function resourceInfo(resourceUrl, { discover = false, route = null } = {}) {
+  const resource = { url: resourceUrl, description: route?.description ?? DESCRIPTION, mimeType: 'application/json' };
   if (discover) {
     resource.serviceName = SERVICE_NAME;
-    resource.tags = SERVICE_TAGS;
+    resource.tags = route?.tags ?? SERVICE_TAGS;
     resource.iconUrl = ICON_URL;
   }
   return resource;
@@ -153,6 +155,7 @@ export async function x402Manifest(url, { config, fetchImpl }) {
   try { offers = await x402Offers(config, fetchImpl); } catch { offers = []; }
   if (!offers.length) return base;
   base.resources.push({ url: url.origin + X402_PATH, method: 'GET', description: DESCRIPTION, mimeType: 'application/json', accepts: offers.map((o) => o.v2()) });
+  if (config.x402VerifyEnabled !== false) base.resources.push({ url: url.origin + X402_VERIFY_PATH, method: 'GET', description: VERIFY_ROUTE.description, mimeType: 'application/json', accepts: offers.map(repriceOffer).map((o) => o.v2()) });
   return base;
 }
 
@@ -263,12 +266,12 @@ export function requirementsV1(payTo, fee, resourceUrl) {
   return { scheme: 'exact', network: 'solana', maxAmountRequired: X402_PRICE_ATOMIC, resource: resourceUrl, description: DESCRIPTION, mimeType: 'application/json', payTo, maxTimeoutSeconds: 60, asset: USDC_SOLANA_MINT, extra: { feePayer: fee } };
 }
 
-function paymentRequired(resourceUrl, offers, error, extraHeaders = {}, { discover = false } = {}) {
-  const bazaar = discover ? bazaarDiscoveryExtension() : null;
+function paymentRequired(resourceUrl, offers, error, extraHeaders = {}, { discover = false, route = null } = {}) {
+  const bazaar = discover ? (route?.bazaar ? route.bazaar() : bazaarDiscoveryExtension()) : null;
   const v2 = {
     x402Version: 2,
     error,
-    resource: resourceInfo(resourceUrl, { discover }),
+    resource: resourceInfo(resourceUrl, { discover, route }),
     accepts: offers.map((o) => o.v2()),
     ...(bazaar ? { extensions: { bazaar } } : {}),
   };
@@ -277,9 +280,9 @@ function paymentRequired(resourceUrl, offers, error, extraHeaders = {}, { discov
     x402Version: 1,
     error,
     accepts: offers.map((o) => o.v1(resourceUrl)),
-    price_usd: '0.02',
-    how_to_pay: 'Standard x402: pay $0.02 USDC on ' + nets + ' and retry with the PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1) header. Prefer an API key? POST https://zaptoll.com/v1/keys and call GET /v1/crypto/token-verdict.',
-    disclaimer: VERDICT_DISCLAIMER,
+    price_usd: route?.priceUsd ?? '0.02',
+    how_to_pay: route ? route.howToPay(nets) : 'Standard x402: pay $0.02 USDC on ' + nets + ' and retry with the PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1) header. Prefer an API key? POST https://zaptoll.com/v1/keys and call GET /v1/crypto/token-verdict.',
+    disclaimer: route?.disclaimer ?? VERDICT_DISCLAIMER,
     ...termsInfo(),
   };
   return new Response(JSON.stringify(body), {
@@ -301,12 +304,12 @@ async function sha256Short(text) {
   return [...new Uint8Array(buf)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function facilitatorPayload(paymentPayload, resourceUrl, discover) {
+function facilitatorPayload(paymentPayload, resourceUrl, discover, route = null) {
   if (!discover || paymentPayload?.x402Version === 1) return paymentPayload;
   return {
     ...paymentPayload,
-    resource: resourceInfo(resourceUrl, { discover: true }),
-    extensions: { ...(paymentPayload?.extensions || {}), bazaar: bazaarDiscoveryExtension() },
+    resource: resourceInfo(resourceUrl, { discover: true, route }),
+    extensions: { ...(paymentPayload?.extensions || {}), bazaar: route?.bazaar ? route.bazaar() : bazaarDiscoveryExtension() },
   };
 }
 
@@ -364,4 +367,132 @@ export async function handleX402(request, url, { config, env, fetchImpl, request
   }
   const receipt = { success: true, transaction: settle.data.transaction || null, network: settle.data.network || offer.network, payer };
   return json({ ...verdict, verdict_id: verdictId, cached, paid_via: 'x402', price_usd: '0.02', transaction: receipt.transaction, terms: termsInfo() }, 200, version === 2 ? { 'payment-response': b64encode(receipt) } : { 'x-payment-response': b64encode(receipt) });
+}
+
+/* ---------------- /x402/verify: verify_asset paid per request ---------------- */
+
+export const X402_VERIFY_PATH = '/x402/verify';
+export const X402_VERIFY_PRICE_ATOMIC = '50000'; // $0.05, same price as 50 credits
+const VERIFY_EXAMPLE_ADDRESS = '233 S Wacker Dr, Chicago, IL 60606';
+
+function verifyBazaarExtension() {
+  return {
+    info: {
+      input: { type: 'http', method: 'GET', queryParams: { target: VERIFY_EXAMPLE_ADDRESS } },
+      output: {
+        type: 'json',
+        example: {
+          type: 'property',
+          subject: { type: 'property', matched_address: '233 S WACKER DR, CHICAGO, IL, 60606' },
+          verdict: { level: 'caution', summary: 'Property check for 233 S WACKER DR, CHICAGO, IL, 60606. Some things need a closer look.', flags: [{ id: 'insurance_estimate', severity: 'info', section: 'insurance', message: 'Estimated homeowners insurance about $1.7K a year (an estimate, not a quote).' }] },
+          sections: { hazards: { status: 'ok' }, building_permits: { status: 'ok' }, market_trends: { status: 'ok' } },
+          sources: ['US Census Geocoder', 'FEMA National Risk Index'],
+          missing: [],
+          disclaimer: VERIFY_DISCLAIMER,
+        },
+      },
+    },
+    schema: {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      type: 'object',
+      properties: {
+        input: {
+          type: 'object',
+          properties: {
+            type: { type: 'string', const: 'http' },
+            method: { type: 'string', enum: ['GET', 'HEAD', 'DELETE'] },
+            queryParams: {
+              type: 'object',
+              properties: {
+                target: { type: 'string', description: 'A full US street address or 5-digit ZIP, a US stock ticker such as AAPL, or a crypto token or wallet address.' },
+                type: { type: 'string', description: 'property, stock, crypto or auto (default: detected from the target).' },
+                chain: { type: 'string', description: 'Crypto only: solana, ethereum, base, bsc, arbitrum or polygon.' },
+              },
+              required: ['target'],
+            },
+          },
+          required: ['type', 'method'],
+          additionalProperties: false,
+        },
+        output: { type: 'object', properties: { type: { type: 'string' }, example: { type: 'object' } }, required: ['type'] },
+      },
+      required: ['input'],
+    },
+  };
+}
+
+const VERIFY_ROUTE = {
+  description: 'ZapToll verify_asset: one due-diligence verdict for a US property (address or ZIP), a US-listed stock (ticker) or a crypto token or wallet, with flags, a breakdown by section, sources and anything that could not be checked. A screening signal, not advice.',
+  priceUsd: '0.05',
+  tags: ['due-diligence', 'real-estate', 'stocks', 'crypto'],
+  disclaimer: VERIFY_DISCLAIMER,
+  bazaar: verifyBazaarExtension,
+  howToPay: (nets) => 'Standard x402: pay $0.05 USDC on ' + nets + ' and retry with the PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1) header. Prefer an API key? POST https://zaptoll.com/v1/keys and call GET /v1/verify.',
+};
+
+/** The same payment offers as token_verdict, repriced to the verify_asset amount. */
+function repriceOffer(o) {
+  return {
+    ...o,
+    v2: () => ({ ...o.v2(), amount: X402_VERIFY_PRICE_ATOMIC }),
+    v1: (u) => ({ ...o.v1(u), maxAmountRequired: X402_VERIFY_PRICE_ATOMIC, description: VERIFY_ROUTE.description }),
+  };
+}
+
+export async function handleX402Verify(request, url, { config, env, fetchImpl, requestId, providers, verifyImpl }) {
+  const route = VERIFY_ROUTE;
+  const json = (body, status, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE', 'x-request-id': requestId, ...headers } });
+  if (config.x402VerifyEnabled === false) return json({ error: { code: 'not_found', message: 'This x402 route is not enabled. Use GET /v1/verify with an API key.' } }, 404);
+  if (!config.x402Enabled || (!config.x402PayTo && !validBasePayTo(config.x402PayToBase))) return json({ error: { code: 'x402_unavailable', message: 'x402 payments are not enabled right now. Use an API key instead: POST https://zaptoll.com/v1/keys.' } }, 503);
+  // Input is validated before any payment is asked for.
+  const query = parseVerifyArgs(Object.fromEntries(url.searchParams.entries()));
+  const resourceUrl = url.origin + url.pathname + url.search;
+  const facilitator = await resolveFacilitator(config);
+  const discover = facilitator.kind === 'cdp';
+  const offers = (await x402Offers(config, fetchImpl, facilitator)).map(repriceOffer);
+  if (!offers.length) return json({ error: { code: 'x402_unavailable', message: 'x402 payments are temporarily unavailable (no payment network is ready). Use an API key instead: POST https://zaptoll.com/v1/keys, then GET /v1/verify.' } }, 503);
+  const label = offers.map((o) => (o.id === 'base' ? 'Base' : 'Solana')).join(' or ');
+  const opts = { discover, route };
+  const v2Header = request.headers.get('payment-signature');
+  const v1Header = request.headers.get('x-payment');
+  if (!v2Header && !v1Header) return paymentRequired(resourceUrl, offers, 'Payment required: $0.05 USDC on ' + label + '.', {}, opts);
+  let paymentPayload;
+  try { paymentPayload = b64decode(v2Header || v1Header); } catch { return paymentRequired(resourceUrl, offers, 'The payment header is not valid base64 JSON.', {}, opts); }
+  const version = v2Header ? 2 : 1;
+  const offer = pickOffer(offers, paymentPayload, version);
+  if (!offer) return paymentRequired(resourceUrl, offers, 'That payment network is not accepted here. Pay on ' + label + '.', {}, opts);
+  const paymentRequirements = version === 2 ? offer.v2() : offer.v1(resourceUrl);
+  const reqBody = { x402Version: version, paymentPayload: facilitatorPayload(paymentPayload, resourceUrl, discover && version === 2, route), paymentRequirements };
+  const verify = await facilitatorCall(facilitator, '/verify', reqBody, fetchImpl);
+  if (!verify.data?.isValid) {
+    return paymentRequired(resourceUrl, offers, 'Payment was not accepted: ' + String(verify.data?.invalidReason || verify.data?.error || ('facilitator HTTP ' + verify.status)).slice(0, 200), {}, opts);
+  }
+  let result;
+  try {
+    const run = verifyImpl || DATA_TOOL_MAP.get('verify_asset').run;
+    // db stays null so a crypto check is not logged to the verdict track record before the payment settles.
+    result = await run(query, { fetchImpl, config, providers, db: null, cacheDb: env?.DB, channel: 'x402' });
+  } catch (err) {
+    // Not settled, so the payer is not charged.
+    const status = err instanceof HttpError ? err.status : 500;
+    return json({ error: { code: err instanceof HttpError ? err.code : 'internal', message: (err instanceof HttpError ? err.message : 'The check failed.') + ' Payment was not settled, so you were not charged.' } }, status >= 400 && status < 600 ? status : 500);
+  }
+  const settle = await facilitatorCall(facilitator, '/settle', reqBody, fetchImpl, 25000);
+  if (!settle.data?.success) {
+    return paymentRequired(resourceUrl, offers, 'Payment could not be settled: ' + String(settle.data?.errorReason || settle.data?.error || ('facilitator HTTP ' + settle.status)).slice(0, 200), {}, opts);
+  }
+  const payer = settle.data.payer || verify.data.payer || null;
+  const db = env?.DB;
+  if (db?.prepare) {
+    try {
+      await db.prepare('INSERT INTO x402_payments (id, created_at, network, asset, amount_atomic, transaction_sig, payer_hash, resource, verdict_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind('x4_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20), Date.now(), offer.network, offer.asset, X402_VERIFY_PRICE_ATOMIC, settle.data.transaction || null, payer ? await sha256Short('zt-verdict:x402:' + payer) : null, X402_VERIFY_PATH, null)
+        .run();
+    } catch { /* logging must not break a paid response */ }
+  }
+  if (db && payer) {
+    try { await recordX402Acceptance(db, await sha256Short('zt-terms:x402:' + payer), requestId); } catch { /* acceptance log must not fail a settled payment */ }
+  }
+  const receipt = { success: true, transaction: settle.data.transaction || null, network: settle.data.network || offer.network, payer };
+  return json({ ...result, paid_via: 'x402', price_usd: '0.05', transaction: receipt.transaction, terms: termsInfo() }, 200, version === 2 ? { 'payment-response': b64encode(receipt) } : { 'x-payment-response': b64encode(receipt) });
 }

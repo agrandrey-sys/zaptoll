@@ -52,7 +52,7 @@ test('/.well-known/x402 names the repository and matches the live Base offer', a
   assert.equal(doc.repository, X402_REPOSITORY);
   assert.equal(doc.repository, 'github.com/agrandrey-sys/zaptoll');
   assert.equal(doc.x402Version, 2);
-  assert.equal(doc.resources.length, 1);
+  assert.equal(doc.resources.length, 2); // token-verdict, then verify (see test/x402-verify.test.js)
   assert.equal(doc.resources[0].url, 'https://api.zaptoll.com/x402/token-verdict');
   const live = await handleRequest(new Request('https://api.zaptoll.com/x402/token-verdict?address=' + CLEAN), e, { fetchImpl: makeFetch({}) });
   const accepts = unb64(live.headers.get('payment-required')).accepts;

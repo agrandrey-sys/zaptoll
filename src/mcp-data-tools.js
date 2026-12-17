@@ -219,6 +219,27 @@ export function dataToolDefs({ priceLabel, billed, authNote, balanceNote }) {
       },
       requiredOut: ['grade', 'score', 'verdict', 'reasons', 'checks', 'disclaimer'],
     }),
+    def({
+      name: 'verify_asset', title: 'Due diligence on a property, stock or crypto token in one call', key: 'verifyAsset',
+      text: 'Universal due-diligence check. Send one target and get one verdict envelope (clear, caution, high_risk or insufficient_data) with plain flags, a breakdown by section, sources and anything that could not be checked. The type is detected from the target, or set it. Property (US street address, or a 5-digit ZIP): normalized address and geography, FEMA flood zone, all-hazard risk and CAL FIRE zone, estimated insurance cost, Census new-home permit activity for the county and city, FHFA and Census price and rent trends for the ZIP, ZIP demographics. Stock (US ticker): delayed quote, SEC company profile with recent 8-K red-flag events and late-filing notices, annual financials, insider Form 4 buys and sales, estimated next earnings date. Crypto (token mint or contract address plus chain): the full token_verdict risk grade and checks. Sections run in parallel and a slow or failing source is reported under missing instead of failing the call. Cheaper than calling the underlying tools one by one. A risk signal, not advice. Also payable per call with x402 at /x402/verify. Do not use it for addresses outside the US, for companies that do not file with the SEC, or when you only need one fact: the single tools are cheaper for that.',
+      input: {
+        target: S('string', 'What to check: a full US street address (house number, street, city, state or ZIP), a 5-digit US ZIP, a US stock ticker such as AAPL, or a crypto token or wallet address (Solana base58 or EVM 0x).', ['233 S Wacker Dr, Chicago, IL 60606', 'AAPL', 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'], { minLength: 1, maxLength: 200 }),
+        type: S('string', 'property, stock or crypto. Leave out or send auto to detect it from the target.', ['auto'], { enum: ['auto', 'property', 'stock', 'crypto'], default: 'auto' }),
+        chain: S('string', 'Crypto only: solana (default for base58), ethereum (default for 0x), base, bsc, arbitrum or polygon.', ['solana'], { enum: ['solana', 'ethereum', 'base', 'bsc', 'arbitrum', 'polygon'] }),
+      },
+      required: ['target'],
+      output: {
+        type: S('string', 'property, stock or crypto: what was checked.', ['property']),
+        subject: O('The normalized subject: matched address and geography, company name and CIK, or token and chain.', [{ type: 'property', matched_address: '233 S WACKER DR, CHICAGO, IL, 60606' }]),
+        verdict: O('level (clear, caution, high_risk or insufficient_data), a one-line summary, flags (id, severity high, warn or info, section, message), sections_checked and sections_total. Crypto adds grade and score.', [{ level: 'caution', summary: 'Property check ...', flags: [{ id: 'flood_sfha', severity: 'high', section: 'address', message: 'In a FEMA Special Flood Hazard Area (zone AE)...' }] }]),
+        sections: O('Results by section, each with status ok, unavailable or skipped. Property: address, hazards, insurance, building_permits, market_trends, area_demographics. Stock: quote, company, financials, insider_activity, earnings. Crypto: token_verdict.', [{ hazards: { status: 'ok' } }]),
+        sources: A('Data sources that answered.', [['US Census Geocoder', 'FEMA National Risk Index']]),
+        missing: A('Sections that could not be checked, each with a reason.', [[{ section: 'insurance', reason: 'Upstream timed out.' }]]),
+        notes: A('Caveats, such as what the data does not cover.', [['Hazard ratings describe the census tract, not the parcel.']]),
+        disclaimer: S('string', 'Screening-signal disclaimer.', ['Automated checks of public data...']),
+      },
+      requiredOut: ['type', 'subject', 'verdict', 'sections', 'sources', 'missing', 'disclaimer'],
+    }),
   ];
 }
 
@@ -239,5 +260,6 @@ export const DATA_TOOL_EXAMPLES = {
   fire_zone: { arguments: { address: '5555 Skyway, Paradise, CA 95969' }, note: 'Adds the CAL FIRE zone for California addresses.' },
   property_risk: { arguments: { address: '233 S Wacker Dr, Chicago, IL 60606' }, note: 'Tract-level ratings for 18 hazards plus flood zone.' },
   insurance_estimate: { arguments: { address: '233 S Wacker Dr, Chicago, IL 60606' }, note: 'An estimate with a range and sources, never a quote.' },
+  verify_asset: { arguments: { target: '233 S Wacker Dr, Chicago, IL 60606' }, note: 'Also takes a ticker (AAPL) or a token address with chain. One verdict, flags and a section breakdown for 50 credits.' },
   area_demographics: { arguments: { zip: '95603' }, note: 'Or county_fips 06061, or state CA.' },
 };

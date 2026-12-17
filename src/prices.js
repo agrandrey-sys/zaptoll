@@ -76,6 +76,7 @@ export const PRICES = {
   buildingPermits: { id: 'housing.building_permits', method: 'GET', path: '/v1/housing/building-permits', credits: 5, summary: 'New housing units permitted in a county, metro or city: latest month, year to date and change from a year ago (Census Building Permits Survey).' },
   zipHousingTrends: { id: 'housing.zip_trends', method: 'GET', path: '/v1/housing/zip-trends', credits: 5, summary: 'Home price index changes (FHFA) and 5- and 10-year home value and rent trends (Census) for a ZIP code.' },
   pageRead: { id: 'web.page', method: 'GET', path: '/v1/web/page', credits: 2, summary: 'Cheapest page reader: clean text and Markdown from a public URL, obeying robots.txt.' },
+  verifyAsset: { id: 'verify.asset', method: 'GET', path: '/v1/verify', credits: 50, summary: 'One due-diligence call for a US property, a US-listed stock, or a crypto token or wallet: a verdict with flags and a section-by-section breakdown from many public sources, partial results if one source is down.' },
   tokenVerdict: { id: 'crypto.verdict', method: 'GET', path: '/v1/crypto/token-verdict', credits: 20, summary: 'Pre-trade risk grade (A to F) for a Solana or EVM token or wallet, with plain reasons. A risk signal, not advice.' },
 };
 
