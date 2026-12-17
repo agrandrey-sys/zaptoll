@@ -141,6 +141,21 @@ export async function solanaReady(config, fetchImpl, nowMs = Date.now()) {
 
 export function resetX402Caches() { feePayerCache = { key: '', value: null, versions: null, at: 0 }; solanaReadyCache = { key: '', value: false, at: 0 }; }
 
+export const X402_MANIFEST_PATH = '/.well-known/x402';
+export const X402_REPOSITORY = 'github.com/agrandrey-sys/zaptoll';
+
+/** The origin's /.well-known/x402 manifest. Built from the same offers as the live 402, so its terms always match it.
+ * 'repository' names the public repo whose CI runs the x402-conformance suite against this origin (url mode). */
+export async function x402Manifest(url, { config, fetchImpl }) {
+  const base = { x402Version: 2, name: 'ZapToll', repository: X402_REPOSITORY, documentation: 'https://zaptoll.com/docs', resources: [] };
+  if (!config.x402Enabled || (!config.x402PayTo && !validBasePayTo(config.x402PayToBase))) return base;
+  let offers = [];
+  try { offers = await x402Offers(config, fetchImpl); } catch { offers = []; }
+  if (!offers.length) return base;
+  base.resources.push({ url: url.origin + X402_PATH, method: 'GET', description: DESCRIPTION, mimeType: 'application/json', accepts: offers.map((o) => o.v2()) });
+  return base;
+}
+
 export function validBasePayTo(v) { return /^0x[0-9a-fA-F]{40}$/.test(String(v || '')); }
 
 function b64encode(obj) {
