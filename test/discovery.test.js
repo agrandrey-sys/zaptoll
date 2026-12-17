@@ -130,8 +130,13 @@ test('worker serves docs, policies, discovery files, and icons', async () => {
   assert.match(pricing.text, /No monthly minimum/);
   assert.match(pricing.text, /Selective Ventures LLC/);
 
+  const termsPage = await workerCall('/terms');
+  assert.match(termsPage.text, /agreement between you and Northwest Enterprises Inc, a California corporation/);
+  assert.doesNotMatch(termsPage.text, /agreement between you and Selective/);
+
   const privacy = await workerCall('/privacy');
-  assert.match(privacy.text, /Selective Ventures LLC/);
+  assert.match(privacy.text, /Northwest Enterprises Inc, a California corporation/);
+  assert.doesNotMatch(privacy.text, /operated by Selective Ventures LLC/);
   assert.match(privacy.text, /support@zaptoll.com/);
   assert.match(privacy.text, /SHA-256/);
 
