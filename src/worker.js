@@ -68,6 +68,8 @@ function configFromEnv(env) {
     keyCreatePerHour: intEnv(env.ZAPTOLL_KEY_CREATE_PER_HOUR, 30) || 30,
     stripeSecretKey: env.STRIPE_SECRET_KEY || '',
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
+    // Optional: the old Stripe account's webhook secret, kept during a move to a new Stripe account.
+    stripeWebhookSecretPrevious: env.STRIPE_WEBHOOK_SECRET_PREVIOUS || '',
     usdcWebhookSecret: env.USDC_WEBHOOK_SECRET || '',
     usdcSolanaAddress: env.USDC_SOLANA_DEPOSIT_ADDRESS || '',
     usdcBaseAddress: env.USDC_BASE_DEPOSIT_ADDRESS || '',
@@ -916,7 +918,11 @@ async function stripeWebhook(raw, event, request, ctx) {
   if (!ctx.config.stripeWebhookSecret) {
     throw new HttpError(501, 'stripe_not_configured', 'Set STRIPE_WEBHOOK_SECRET to verify Stripe webhooks.');
   }
-  const ok = await verifyTimestampedHmacWeb(raw, request.headers.get('stripe-signature'), ctx.config.stripeWebhookSecret);
+  const sigHeader = request.headers.get('stripe-signature');
+  let ok = await verifyTimestampedHmacWeb(raw, sigHeader, ctx.config.stripeWebhookSecret);
+  if (!ok && ctx.config.stripeWebhookSecretPrevious) {
+    ok = await verifyTimestampedHmacWeb(raw, sigHeader, ctx.config.stripeWebhookSecretPrevious);
+  }
   if (!ok) throw new HttpError(400, 'invalid_signature', 'Stripe signature verification failed.');
   const interesting = event?.type === 'checkout.session.completed' || event?.type === 'checkout.session.async_payment_succeeded';
   if (!interesting) return jsonResponse({ received: true, ignored: true }, 200);

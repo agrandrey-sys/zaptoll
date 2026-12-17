@@ -31,6 +31,7 @@ export function loadConfig(env = process.env) {
     trustProxy: boolEnv(env.ZAPTOLL_TRUST_PROXY, false, 'ZAPTOLL_TRUST_PROXY'),
     stripeSecretKey: env.STRIPE_SECRET_KEY || '',
     stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
+    stripeWebhookSecretPrevious: env.STRIPE_WEBHOOK_SECRET_PREVIOUS || '',
     stripeSuccessUrl: env.STRIPE_SUCCESS_URL || '',
     stripeCancelUrl: env.STRIPE_CANCEL_URL || '',
     usdcWebhookSecret: env.USDC_WEBHOOK_SECRET || '',

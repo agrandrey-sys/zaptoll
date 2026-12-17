@@ -208,6 +208,36 @@ test('worker returns 402 without calling upstream when the balance is short', as
   assert.equal(fetches, 0);
 });
 
+test('stripe webhook accepts the previous account secret during a move, and still rejects others', async () => {
+  const db = createMemoryD1();
+  const created = await call(db, '/v1/keys', {
+    method: 'POST',
+    body: {},
+    headers: { 'cf-connecting-ip': '203.0.113.31' },
+    env: { ZAPTOLL_ENV: 'production' },
+  });
+  const env = { STRIPE_WEBHOOK_SECRET: 'whsec_new', STRIPE_WEBHOOK_SECRET_PREVIOUS: 'whsec_old', ZAPTOLL_ENV: 'production' };
+  const mk = (id) => JSON.stringify({
+    id,
+    type: 'checkout.session.completed',
+    data: { object: { id: 'cs_x', payment_status: 'paid', amount_total: 250, metadata: { key_id: created.json.key_id, credits: '2500' } } },
+  });
+  const evNew = mk('evt_new_1');
+  const evOld = mk('evt_old_1');
+  const evBad = mk('evt_bad_1');
+  const hdr = (secret, ev) => ({ 'stripe-signature': sign(secret, ev), 'content-type': 'application/json' });
+  const a = await call(db, '/v1/billing/stripe/webhook', { method: 'POST', body: evNew, headers: hdr('whsec_new', evNew), env });
+  assert.equal(a.status, 200);
+  const b = await call(db, '/v1/billing/stripe/webhook', { method: 'POST', body: evOld, headers: hdr('whsec_old', evOld), env });
+  assert.equal(b.status, 200);
+  assert.equal(b.json.credits, 2500);
+  const c = await call(db, '/v1/billing/stripe/webhook', { method: 'POST', body: evBad, headers: hdr('whsec_other', evBad), env });
+  assert.equal(c.status, 400);
+  // With no previous secret set, the old account's events are rejected.
+  const d = await call(db, '/v1/billing/stripe/webhook', { method: 'POST', body: evOld, headers: hdr('whsec_old', evOld), env: { STRIPE_WEBHOOK_SECRET: 'whsec_new', ZAPTOLL_ENV: 'production' } });
+  assert.equal(d.status, 400);
+});
+
 test('production disables sandbox top-up and webhooks verify signatures', async () => {
   const db = createMemoryD1();
   const created = await call(db, '/v1/keys', {
