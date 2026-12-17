@@ -256,7 +256,7 @@ test('test mode is required, panel_size must match, and failures refund', async 
   assert.equal(tooBig.json.error.code, 'insufficient_credits');
   assert.equal(await balance(db, key.authorization), 5000);
 
-  for (const status of [401, 402, 500]) {
+  for (const status of [400, 401, 402, 500]) {
     const mock = partnerFetch(status, { error: 'no' });
     const failed = await call(db, '/v1/slipcheck', {
       method: 'POST',
