@@ -208,6 +208,59 @@ test('worker returns 402 without calling upstream when the balance is short', as
   assert.equal(fetches, 0);
 });
 
+test('stripe webhook accepts either account secret (original or Northwest), credits once per event id, and rejects others', async () => {
+  const db = createMemoryD1();
+  const created = await call(db, '/v1/keys', {
+    method: 'POST',
+    body: {},
+    headers: { 'cf-connecting-ip': '203.0.113.31' },
+    env: { ZAPTOLL_ENV: 'production' },
+  });
+  const env = { STRIPE_WEBHOOK_SECRET: 'whsec_orig', STRIPE_WEBHOOK_SECRET_NORTHWEST: 'whsec_nw', ZAPTOLL_ENV: 'production' };
+  const mk = (id) => JSON.stringify({
+    id,
+    type: 'checkout.session.completed',
+    data: { object: { id: 'cs_x', payment_status: 'paid', amount_total: 250, metadata: { key_id: created.json.key_id, credits: '2500' } } },
+  });
+  const evOrig = mk('evt_orig_1');
+  const evNw = mk('evt_nw_1');
+  const evBad = mk('evt_bad_1');
+  const hdr = (secret, ev) => ({ 'stripe-signature': sign(secret, ev), 'content-type': 'application/json' });
+  const hook = (ev, secret, e = env) => call(db, '/v1/billing/stripe/webhook', { method: 'POST', body: ev, headers: hdr(secret, ev), env: e });
+  const a = await hook(evOrig, 'whsec_orig');
+  assert.equal(a.status, 200);
+  assert.equal(a.json.duplicate, false);
+  assert.equal(a.json.credits, 2500);
+  const b = await hook(evNw, 'whsec_nw');
+  assert.equal(b.status, 200);
+  assert.equal(b.json.duplicate, false);
+  assert.equal(b.json.credits, 2500);
+  // Replays (same event id) under either secret never credit twice.
+  const a2 = await hook(evOrig, 'whsec_orig');
+  assert.equal(a2.status, 200);
+  assert.equal(a2.json.duplicate, true);
+  assert.equal(a2.json.balance_credits, b.json.balance_credits);
+  const b2 = await hook(evNw, 'whsec_nw');
+  assert.equal(b2.json.duplicate, true);
+  assert.equal(b2.json.balance_credits, b.json.balance_credits);
+  // A secret that is neither is rejected.
+  const c = await hook(evBad, 'whsec_other');
+  assert.equal(c.status, 400);
+  // Without the Northwest secret configured, Northwest-signed events are rejected.
+  const evNw2 = mk('evt_nw_2');
+  const d = await hook(evNw2, 'whsec_nw', { STRIPE_WEBHOOK_SECRET: 'whsec_orig', ZAPTOLL_ENV: 'production' });
+  assert.equal(d.status, 400);
+  // The Northwest secret alone is enough to configure the endpoint; the original then no longer verifies.
+  const only = { STRIPE_WEBHOOK_SECRET_NORTHWEST: 'whsec_nw', ZAPTOLL_ENV: 'production' };
+  const e = await hook(evNw2, 'whsec_nw', only);
+  assert.equal(e.status, 200);
+  const f = await hook(mk('evt_orig_2'), 'whsec_orig', only);
+  assert.equal(f.status, 400);
+  // With neither secret the endpoint is not configured.
+  const g = await hook(mk('evt_none'), 'whsec_nw', { ZAPTOLL_ENV: 'production' });
+  assert.equal(g.status, 501);
+});
+
 test('production disables sandbox top-up and webhooks verify signatures', async () => {
   const db = createMemoryD1();
   const created = await call(db, '/v1/keys', {

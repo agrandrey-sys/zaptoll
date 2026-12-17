@@ -110,6 +110,7 @@ export function createApp(overrides = {}) {
     trustProxy: overrides.trustProxy ?? base.trustProxy,
     stripeSecretKey: overrides.stripeSecretKey ?? base.stripeSecretKey,
     stripeWebhookSecret: overrides.stripeWebhookSecret ?? base.stripeWebhookSecret,
+    stripeWebhookSecretNorthwest: overrides.stripeWebhookSecretNorthwest ?? base.stripeWebhookSecretNorthwest,
     stripeSuccessUrl: overrides.stripeSuccessUrl ?? base.stripeSuccessUrl,
     stripeCancelUrl: overrides.stripeCancelUrl ?? base.stripeCancelUrl,
     usdcWebhookSecret: overrides.usdcWebhookSecret ?? base.usdcWebhookSecret,
@@ -587,10 +588,12 @@ export function createApp(overrides = {}) {
     }
 
     async function stripeWebhook(rawBody, event) {
-      if (!config.stripeWebhookSecret) {
+      if (!config.stripeWebhookSecret && !config.stripeWebhookSecretNorthwest) {
         throw new HttpError(501, 'stripe_not_configured', 'Set STRIPE_WEBHOOK_SECRET to verify Stripe webhooks.');
       }
-      if (!verifyTimestampedHmac(rawBody, req.headers['stripe-signature'], config.stripeWebhookSecret)) {
+      const stripeSig = req.headers['stripe-signature'];
+      if (!(config.stripeWebhookSecret && verifyTimestampedHmac(rawBody, stripeSig, config.stripeWebhookSecret))
+        && !(config.stripeWebhookSecretNorthwest && verifyTimestampedHmac(rawBody, stripeSig, config.stripeWebhookSecretNorthwest))) {
         throw new HttpError(400, 'invalid_signature', 'Stripe signature verification failed.');
       }
       const interesting = event?.type === 'checkout.session.completed' || event?.type === 'checkout.session.async_payment_succeeded';
