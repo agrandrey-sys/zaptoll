@@ -10,6 +10,7 @@ import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArg
 import { parsePropertyArgs, propertyLookup } from './property.js';
 import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
 import { handleX402, X402_PATH } from './x402.js';
+import { ACCEPTANCE_NOTICE, readKeyAcceptance, termsHeaders, termsInfo } from './terms.js';
 import { checkVerdictOutcomes } from './token-verdict.js';
 import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
@@ -27,7 +28,7 @@ const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'Authorization, Content-Type, Idempotency-Key, X-API-Key, Stripe-Signature, X-Zaptoll-Signature, Accept, Mcp-Session-Id',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-expose-headers': 'X-Credits-Charged, X-Credits-Balance, X-Request-Id, Mcp-Session-Id',
+  'access-control-expose-headers': 'X-Credits-Charged, X-Credits-Balance, X-Request-Id, Mcp-Session-Id, Link, X-Terms-Version',
 };
 
 const STATIC = new Set(['/', '/index.html', '/styles.css', '/app.js', '/favicon.svg', '/favicon.ico']);
@@ -87,6 +88,7 @@ function configFromEnv(env) {
     x402Solana: String(env.X402_SOLANA || 'auto').trim(),
     x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
+    requireTermsAcceptance: ['1', 'true', 'yes', 'on'].includes(String(env.ZAPTOLL_REQUIRE_TERMS_ACCEPTANCE || '').toLowerCase()),
     metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),
     partner: partnerConfigFromEnv(env),
   };
@@ -107,6 +109,7 @@ function jsonResponse(body, status, extra = {}) {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
+      ...termsHeaders(),
       ...CORS,
       ...extra,
     },
@@ -125,6 +128,7 @@ function errorResponse(err, requestId) {
       message: err instanceof HttpError ? err.message : 'Internal error.',
       request_id: requestId,
       ...extra,
+      ...(status === 402 ? termsInfo() : {}),
     },
   }, status, headers);
 }
@@ -386,7 +390,7 @@ async function meterPartner(request, ctx, tool, input, exec) {
     }
   }
   try {
-    const opened = await exec();
+    const opened = await exec({ keyId: decision.key.id });
     const latency = Date.now() - started;
     const meta = {
       object: opened.object,
@@ -506,6 +510,11 @@ function mcpResult(id, result, stream) {
   });
 }
 
+const MCP_TOOLS_WITH_TERMS = MCP_TOOLS.map((tool) => ({
+  ...tool,
+  _meta: { ...(tool._meta || {}), 'com.zaptoll/terms': { terms_url: termsInfo().terms_url, terms_version: termsInfo().terms_version } },
+}));
+
 async function handleMcp(request, ctx) {
   const accept = request.headers.get('accept') || '';
   const stream = accept.includes('text/event-stream') && !accept.includes('application/json');
@@ -526,11 +535,12 @@ async function handleMcp(request, ctx) {
       protocolVersion: supported.includes(requested) ? requested : '2025-03-26',
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'zaptoll', version: VERSION },
-      instructions: AGENT_INSTRUCTIONS,
+      instructions: AGENT_INSTRUCTIONS + ' ' + ACCEPTANCE_NOTICE,
+      _meta: { 'com.zaptoll/terms': termsInfo() },
     }, stream);
   }
   if (method === 'ping') return mcpResult(id, {}, stream);
-  if (method === 'tools/list') return mcpResult(id, { tools: MCP_TOOLS }, stream);
+  if (method === 'tools/list') return mcpResult(id, { tools: MCP_TOOLS_WITH_TERMS, _meta: { 'com.zaptoll/terms': termsInfo() } }, stream);
   if (method === 'tools/call') {
     try {
       const name = params?.name;
@@ -539,7 +549,8 @@ async function handleMcp(request, ctx) {
         const tool = PARTNER_BY_NAME.get(name);
         const input = parsePartnerInput(tool, args);
         partnerPreflight(ctx.config.partner, new URL(request.url).hostname, tool);
-        const result = await meterPartner(request, ctx, tool, input, () => openPartnerCall({
+        const result = await meterPartner(request, ctx, tool, input, ({ keyId }) => openPartnerCall({
+          customerKeyId: keyId,
           tool,
           input,
           partner: ctx.config.partner,
@@ -690,6 +701,8 @@ const DEFAULT_GLAMA_CLAIM = Object.freeze({
 export async function handleRequest(request, env = {}, deps = {}) {
   const requestId = newEdgeId('req');
   const config = configFromEnv(env);
+  // Tests only: model a future approved partner release. The Worker entry never passes this.
+  if (deps.partnerLiveRelease) config.partner = partnerConfigFromEnv(env, deps.partnerLiveRelease);
   const url = new URL(request.url);
   const fetchImpl = deps.fetchImpl || globalThis.fetch.bind(globalThis);
   const resolveImpl = deps.resolveImpl || ((host) => resolveViaDoh(host, fetchImpl));
@@ -802,10 +815,13 @@ export async function handleRequest(request, env = {}, deps = {}) {
       const ip = request.headers.get('cf-connecting-ip') || 'unknown';
       const rate = hitLimit(`create:${ip}`, config.keyCreatePerHour, 3_600_000);
       if (!rate.ok) throw new HttpError(429, 'rate_limited', 'Too many keys from this address.', { retry_after: rate.retryAfter });
+      const acceptance = readKeyAcceptance(body, { require: config.requireTermsAcceptance });
+      if (acceptance.error) throw new HttpError(acceptance.error.status, acceptance.error.code, acceptance.error.message, termsInfo());
       const created = await billing.createKey({
         label: cleanLabel(body?.label),
         starterCredits: config.starterCredits,
         requestId,
+        acceptanceMethod: acceptance.method,
       });
       return jsonResponse({
         object: 'api_key',
@@ -814,6 +830,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         credit_value_usd: CREDIT_VALUE_USD,
         starter_credits: config.starterCredits,
         warning: 'Store this key now. ZapToll cannot show it again.',
+        terms: termsInfo(),
       }, 201, { 'x-request-id': requestId });
     }
 
@@ -829,10 +846,11 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!config.usdcSolanaAddress) {
         throw new HttpError(501, 'usdc_not_configured', 'Set USDC_SOLANA_DEPOSIT_ADDRESS to accept Solana USDC top-ups.');
       }
-      return jsonResponse(usdcTopupPayload({
-        depositAddress: config.usdcSolanaAddress,
-        keyId: key.id,
-      }), 200, { 'x-request-id': requestId });
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'usdc_instructions', requestId });
+      return jsonResponse({
+        ...usdcTopupPayload({ depositAddress: config.usdcSolanaAddress, keyId: key.id }),
+        terms: termsInfo(),
+      }, 200, { 'x-request-id': requestId });
     }
     if (request.method === 'GET' && (url.pathname === '/v1/balance' || url.pathname === '/v1/wallet')) {
       const key = await requireKey(request, billing, config);
@@ -860,6 +878,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
       }
       const credits = usdToCredits(body?.amount_usd);
       if (credits > 100_000) throw new HttpError(400, 'invalid_amount', 'Sandbox top-ups are capped at $100 per call.');
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'sandbox_topup', requestId });
       const granted = await billing.grant({
         keyId: key.id,
         provider: 'sandbox',
@@ -878,6 +897,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         balance_usd: creditsToUsd(granted.balance_credits),
         payment_id: granted.payment_id,
         sandbox: true,
+        terms: termsInfo(),
       }, 200, { 'x-request-id': requestId });
     }
     if (request.method === 'POST' && url.pathname === '/v1/billing/stripe/checkout') {
@@ -898,7 +918,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
         cancelUrl: body?.cancel_url || `${origin}/?billing=cancel`,
         fetchImpl,
       });
-      return jsonResponse({ object: 'checkout', provider: 'stripe', id: session.id, url: session.url, credits, amount_usd: creditsToUsd(credits) }, 200);
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'stripe_checkout', requestId });
+      return jsonResponse({ object: 'checkout', provider: 'stripe', id: session.id, url: session.url, credits, amount_usd: creditsToUsd(credits), terms: termsInfo() }, 200);
     }
     if (request.method === 'POST' && url.pathname === '/v1/web/read') {
       const key = await requireKey(request, billing, config);
@@ -1010,7 +1031,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!readApiKey(request)) throw new HttpError(401, 'unauthorized', MISSING_KEY);
       const input = parsePartnerInput(partnerTool, body || {});
       partnerPreflight(config.partner, url.hostname, partnerTool);
-      const result = await meterPartner(request, ctx, partnerTool, input, () => openPartnerCall({
+      const result = await meterPartner(request, ctx, partnerTool, input, ({ keyId }) => openPartnerCall({
+        customerKeyId: keyId,
         tool: partnerTool,
         input,
         partner: config.partner,

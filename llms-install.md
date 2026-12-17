@@ -62,7 +62,7 @@ Ask the agent to call `wallet_balance` (free). It should report your remaining c
 - `zip_housing_trends`: 5 credits. FHFA price index plus Census value and rent trends for a ZIP.
 - `page_read`: 2 credits. Cheapest page text as Markdown; respects robots.txt.
 - `token_verdict`: 20 credits. Pre-trade risk grade A to F for a crypto token or wallet (Solana, Ethereum, Base, BSC, Arbitrum, Polygon). A risk signal, not advice. Also payable without a key over x402 ($0.02 USDC on Base or Solana, whichever the 402 response lists) at https://zaptoll.com/x402/token-verdict.
-- `customer_panel_test_120`: 5,000 credits ($5). 120 synthetic personas. Test mode is not callable on zaptoll.com. Live mode (`ZAPTOLL_PARTNER_MODE=live`) signs mode live and is.
+- `customer_panel_test_120`: 5,000 credits ($5). 120 synthetic personas. Test mode is not callable on zaptoll.com. Live mode (`ZAPTOLL_PARTNER_MODE=live`) signs mode live and is. Live mode is also locked in code (PARTNER_LIVE_RELEASE in src/partner-tools.js, committed as not approved) until partner terms are approved, so ZAPTOLL_PARTNER_MODE=live alone returns 403 partner_live_not_released and charges nothing.
 - `customer_panel_test_360`: 12,000 credits ($12). 360 synthetic personas. Same mode rule.
 - `customer_panel_test_960`: 25,000 credits ($25). 960 synthetic personas. Same mode rule.
 - `slipcheck`: 30 credits ($0.03). One receipt image (image_base64, max 8 MB). Off in live mode unless `SLIPCHECK_LIVE=true`.

@@ -78,7 +78,7 @@ npx wrangler dev
 
 ## Fieldpanel and Slipcheck
 
-`ZAPTOLL_PARTNER_MODE=test` signs `mode:"test"` and refuses `zaptoll.com`, `www.zaptoll.com`, `api.zaptoll.com`, `zaptoll.ai`, `www.zaptoll.ai`, and `api.zaptoll.ai`. `ZAPTOLL_PARTNER_MODE=live` signs `mode:"live"` and allows those hosts. Do not put `ZAPTOLL_SHARED_SECRET` in `wrangler.jsonc` or in git. The committed `wrangler.jsonc` does not set partner mode, so a deploy of this repo alone does not turn the tools on.
+`ZAPTOLL_PARTNER_MODE=test` signs `mode:"test"` and refuses `zaptoll.com`, `www.zaptoll.com`, `api.zaptoll.com`, `zaptoll.ai`, `www.zaptoll.ai`, and `api.zaptoll.ai`. `ZAPTOLL_PARTNER_MODE=live` signs `mode:"live"` and allows those hosts. Do not put `ZAPTOLL_SHARED_SECRET` in `wrangler.jsonc` or in git. The committed `wrangler.jsonc` does not set partner mode, so a deploy of this repo alone does not turn the tools on. Live mode is also locked in code (PARTNER_LIVE_RELEASE in src/partner-tools.js, committed as not approved) until partner terms are approved, so ZAPTOLL_PARTNER_MODE=live alone returns 403 partner_live_not_released and charges nothing.
 
 ### Test mode (preview Worker or local `.dev.vars`)
 

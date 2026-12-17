@@ -314,7 +314,7 @@ export const TOOL_CARDS = [
   {
     tool: 'customer_panel_test_120',
     name: 'Customer panel, 120 (test)',
-    plain: 'Ask 120 synthetic customers how they react to a headline or offer. ZapToll charges 5,000 credits ($5) and sends Fieldpanel a signed receipt. Test mode signs mode test and is refused on zaptoll.com. Live mode signs mode live and is allowed there. Fieldpanel does not collect the money. Any answer other than HTTP 200 is refunded. These are not real shoppers.',
+    plain: 'Ask 120 synthetic customers how they react to a headline or offer. ZapToll charges 5,000 credits ($5) and sends Fieldpanel a signed receipt. Test mode signs mode test and is refused on zaptoll.com. Paid live mode is locked in code until partner terms are approved. Fieldpanel does not collect the money. Any answer other than HTTP 200 is refunded. These are not real shoppers.',
     useFor: 'a cheap synthetic read on one piece of copy, in test mode',
     input: { stimulus_type: 'headline_ab', audience: 'US adults who read market news', panel_size: 120, variants: [{ id: 'A', text: 'Get the report before the open' }, { id: 'B', text: 'Morning report with five tickers' }] },
     output: { object: 'partner_result', mode: 'test', service: 'fieldpanel', tool: 'customer_panel_test_120', result: { collected_by_fieldpanel_usd: 0, note: 'Example shape for test mode. Not a live panel.' } },

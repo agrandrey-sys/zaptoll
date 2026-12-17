@@ -82,7 +82,8 @@ test('worker tools/list returns the shared definitions and GET /mcp is 405', asy
     body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
   }), workerEnv(createMemoryD1()));
   const payload = await listed.json();
-  assert.deepEqual(payload.result.tools, MCP_TOOLS);
+  assert.deepEqual(payload.result.tools.map(({ _meta, ...tool }) => tool), MCP_TOOLS);
+  for (const tool of payload.result.tools) assert.equal(tool._meta['com.zaptoll/terms'].terms_url, 'https://zaptoll.com/terms');
 
   const get = await workerCall('/mcp');
   assert.equal(get.status, 405);
@@ -109,7 +110,9 @@ test('worker serves docs, policies, discovery files, and icons', async () => {
   const playground = readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
   assert.match(playground, /const keyReady = \(async/);
   assert.match(playground, /\/v1\/keys/);
-  assert.match(playground, /Minting a free starter key/);
+  // Clickwrap: no automatic key; the button names the Terms and sends accept_terms.
+  assert.doesNotMatch(playground, /Minting a free starter key/);
+  assert.match(playground, /accept_terms: true/);
 
   const docs = await workerCall('/docs');
   assert.equal(docs.status, 200);

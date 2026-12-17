@@ -5,7 +5,11 @@ import { PRICES } from './prices.js';
  * Fieldpanel and Slipcheck partner calls.
  *
  * ZAPTOLL_PARTNER_MODE=test signs mode "test" and is refused on production hosts.
- * ZAPTOLL_PARTNER_MODE=live signs mode "live" and is allowed on those hosts.
+ * ZAPTOLL_PARTNER_MODE=live is NOT enough to charge. Live mode also needs the
+ * code-level release gate PARTNER_LIVE_RELEASE (committed as approved: false)
+ * and ZAPTOLL_PARTNER_TERMS_VERSION equal to the release's termsVersion. Until a
+ * reviewed commit flips the gate, live mode answers 403 partner_live_not_released
+ * before any charge, on every host.
  * Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. A missing secret
  * or origin in live mode returns 403 and does not charge. Test mode still
  * returns 501 for a missing secret or origin.
@@ -182,19 +186,55 @@ export const PARTNER_TOOLS = [
 export const PARTNER_BY_NAME = new Map(PARTNER_TOOLS.map((tool) => [tool.name, tool]));
 export const PARTNER_BY_PATH = new Map(PARTNER_TOOLS.map((tool) => [PRICES[tool.priceKey].path, tool]));
 
+/**
+ * Release gate for paid partner calls (Fieldpanel, Slipcheck) in live mode.
+ *
+ * This is deliberately a committed constant, not an environment variable, so a
+ * single env change cannot start charging. Turning live on requires a reviewed
+ * commit that sets approved: true and termsVersion to the partner terms version
+ * counsel approved, plus ZAPTOLL_PARTNER_TERMS_VERSION set to that same value on
+ * the Worker. test/partner-live-gate.test.js fails if this is flipped without
+ * updating the test, so the change is visible in review.
+ *
+ * Status on 2026-12-16: partner terms do not exist yet. Keep approved: false.
+ */
+export const PARTNER_LIVE_RELEASE = Object.freeze({
+  approved: false,
+  termsVersion: null,
+});
+
 function truthy(value) {
   return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());
 }
 
-export function partnerConfigFromEnv(env = {}) {
+/** Why live mode is blocked, or null when the release gate is open. */
+export function partnerLiveBlockReason(env = {}, release = PARTNER_LIVE_RELEASE) {
+  if (!release || release.approved !== true) return 'release_gate_closed';
+  const releaseTerms = typeof release.termsVersion === 'string' ? release.termsVersion.trim() : '';
+  if (!releaseTerms) return 'release_gate_closed';
+  const envTerms = String(env.ZAPTOLL_PARTNER_TERMS_VERSION || '').trim();
+  if (envTerms !== releaseTerms) return 'terms_version_mismatch';
+  return null;
+}
+
+// The release argument exists only so tests can model a future approved
+// release. Production code always calls this with the committed constant.
+export function partnerConfigFromEnv(env = {}, release = PARTNER_LIVE_RELEASE) {
   const requested = String(env.ZAPTOLL_PARTNER_MODE || '').trim().toLowerCase();
   let timeoutMs = null;
   if (env.PARTNER_TIMEOUT_MS != null && env.PARTNER_TIMEOUT_MS !== '') {
     const n = Number(env.PARTNER_TIMEOUT_MS);
     if (Number.isInteger(n) && n >= 20 && n <= 120_000) timeoutMs = n;
   }
+  let mode = requested === 'test' || requested === 'live' ? requested : 'off';
+  let liveBlocked = null;
+  if (mode === 'live') {
+    liveBlocked = partnerLiveBlockReason(env, release);
+    if (liveBlocked) mode = 'live_blocked';
+  }
   return {
-    mode: requested === 'test' || requested === 'live' ? requested : 'off',
+    mode,
+    liveBlocked,
     secret: typeof env.ZAPTOLL_SHARED_SECRET === 'string' ? env.ZAPTOLL_SHARED_SECRET : '',
     fieldpanelOrigin: String(env.FIELDPANEL_ORIGIN || '').trim(),
     slipcheckUrl: String(env.SLIPCHECK_URL || '').trim(),
@@ -208,6 +248,9 @@ export function hostnameOf(hostHeader) {
 }
 
 export function assertPartnerCallable(partner, hostname, tool) {
+  if (partner?.mode === 'live_blocked') {
+    throw new HttpError(403, 'partner_live_not_released', 'Paid partner tools are locked in code until their terms are approved. ZAPTOLL_PARTNER_MODE=live alone does not enable them. This call was not charged.');
+  }
   if (!partner || (partner.mode !== 'test' && partner.mode !== 'live')) {
     throw new HttpError(403, 'partner_test_only', 'Fieldpanel and Slipcheck run only when ZAPTOLL_PARTNER_MODE is test or live. This call was not charged.');
   }
@@ -415,7 +458,17 @@ function partnerError(status, code, message) {
   throw new HttpError(status, code, message, { refund: true });
 }
 
-async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey, partnerMode }) {
+/**
+ * Opaque, stable per-customer reference for Slipcheck's previously_seen scope.
+ * HMAC of the ZapToll key id under the shared secret, 32 hex. Slipcheck never
+ * sees the key or key id, and the value is the same for every call by one key.
+ */
+export async function customerReference(secret, keyId) {
+  if (!secret || !keyId) return null;
+  return (await hmacSha256Hex(secret, `zaptoll-customer:v1:${keyId}`)).slice(0, 32);
+}
+
+async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, idempotencyKey, partnerMode, customerKeyId }) {
   const raw = JSON.stringify(input);
   const bodyHash = await sha256HexBytes(textEncoder.encode(raw));
   const timestampSec = Math.floor(nowMs / 1000);
@@ -427,10 +480,21 @@ async function signedReceiptHeaders({ input, receiptId, tool, secret, nowMs, ide
     mode: receiptMode,
   };
   const payload = `${timestampSec}.${receipt.receipt_id}.${receipt.credits}.${receipt.tool}.${bodyHash}`;
+  let signature = `t=${timestampSec},v1=${await hmacSha256Hex(secret, payload)}`;
+  // Slipcheck scopes reuse per payer, so it gets a signed per-customer reference.
+  // v2 covers mode and customer as well as the v1 fields.
+  if (tool.service === 'slipcheck') {
+    const customer = await customerReference(secret, customerKeyId);
+    if (customer) {
+      receipt.customer = customer;
+      const v2 = `${timestampSec}.${receipt.receipt_id}.${receipt.credits}.${receipt.tool}.${receipt.mode}.${customer}.${bodyHash}`;
+      signature += `,v2=${await hmacSha256Hex(secret, v2)}`;
+    }
+  }
   const headers = {
     'content-type': 'application/json',
     [RECEIPT_HEADER]: JSON.stringify(receipt),
-    [SIGNATURE_HEADER]: `t=${timestampSec},v1=${await hmacSha256Hex(secret, payload)}`,
+    [SIGNATURE_HEADER]: signature,
   };
   // Fieldpanel stores the full report in KV before it responds, and stores it
   // again when Idempotency-Key is present. Slipcheck's body is small, so the
@@ -513,7 +577,7 @@ function concatBytes(parts) {
   return out;
 }
 
-async function fetchPartner({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey }) {
+async function fetchPartner({ tool, input, partner, fetchImpl, receiptId, nowMs = Date.now(), idempotencyKey, customerKeyId }) {
   const url = upstreamUrl(partner, tool);
   const timeoutMs = partner.timeoutMs ?? UPSTREAM_TIMEOUT_MS;
   const signed = await signedReceiptHeaders({
@@ -524,6 +588,7 @@ async function fetchPartner({ tool, input, partner, fetchImpl, receiptId, nowMs 
     nowMs,
     idempotencyKey,
     partnerMode: partner.mode,
+    customerKeyId,
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -613,7 +678,7 @@ export async function runPartnerTool(args) {
 export function partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }) {
   return PARTNER_TOOLS.map((tool) => {
     const credits = PRICES[tool.priceKey].credits;
-    const testNote = 'Runs when ZAPTOLL_PARTNER_MODE is test or live. Test mode is refused on zaptoll.com and api.zaptoll.com. Live mode signs a mode live receipt and is allowed on those hosts. Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. A missing live origin or secret returns 403 and does not charge. The caller API key is not forwarded.';
+    const testNote = 'Runs when ZAPTOLL_PARTNER_MODE is test or live. Test mode is refused on zaptoll.com and api.zaptoll.com. Live mode is locked in code until partner terms are approved: ZAPTOLL_PARTNER_MODE=live alone returns 403 partner_live_not_released and does not charge. Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. A missing live origin or secret returns 403 and does not charge. The caller API key is not forwarded.';
     return {
       name: tool.name,
       title: tool.title,

@@ -1,4 +1,5 @@
 import { HttpError } from './errors.js';
+import { recordX402Acceptance, termsHeaders, termsInfo } from './terms.js';
 import { UPSTREAM_HOSTS } from './upstream.js';
 import { DEFAULT_SOLANA_RPC, logVerdict, parseTokenVerdictArgs, tokenVerdictTool, VERDICT_DISCLAIMER } from './token-verdict.js';
 
@@ -132,6 +133,7 @@ function paymentRequired(resourceUrl, offers, error, extraHeaders = {}) {
     price_usd: '0.02',
     how_to_pay: 'Standard x402: pay $0.02 USDC on ' + nets + ' and retry with the PAYMENT-SIGNATURE (x402 v2) or X-PAYMENT (v1) header. Prefer an API key? POST https://zaptoll.com/v1/keys and call GET /v1/crypto/token-verdict.',
     disclaimer: VERDICT_DISCLAIMER,
+    ...termsInfo(),
   };
   return new Response(JSON.stringify(body), {
     status: 402,
@@ -140,7 +142,8 @@ function paymentRequired(resourceUrl, offers, error, extraHeaders = {}) {
       'cache-control': 'no-store',
       'payment-required': b64encode(v2),
       'access-control-allow-origin': '*',
-      'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE',
+      'access-control-expose-headers': 'PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE, LINK, X-TERMS-VERSION',
+      ...termsHeaders(),
       ...extraHeaders,
     },
   });
@@ -198,6 +201,9 @@ export async function handleX402(request, url, { config, env, fetchImpl, request
         .run();
     } catch { /* logging must not break a paid response */ }
   }
+  if (db && payer) {
+    try { await recordX402Acceptance(db, await sha256Short('zt-terms:x402:' + payer), requestId); } catch { /* acceptance log must not fail a settled payment */ }
+  }
   const receipt = { success: true, transaction: settle.data.transaction || null, network: settle.data.network || offer.network, payer };
-  return json({ ...verdict, verdict_id: verdictId, cached, paid_via: 'x402', price_usd: '0.02', transaction: receipt.transaction }, 200, version === 2 ? { 'payment-response': b64encode(receipt) } : { 'x-payment-response': b64encode(receipt) });
+  return json({ ...verdict, verdict_id: verdictId, cached, paid_via: 'x402', price_usd: '0.02', transaction: receipt.transaction, terms: termsInfo() }, 200, version === 2 ? { 'payment-response': b64encode(receipt) } : { 'x-payment-response': b64encode(receipt) });
 }
