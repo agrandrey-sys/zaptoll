@@ -4,12 +4,12 @@
  * TERMS_VERSION must equal the "Last updated" date on the /terms page
  * (test/terms-acceptance.test.js checks this). When counsel's rewritten terms
  * ship, update the page and this constant in the same commit. Every acceptance
+ * row records the version in effect at that moment.
  * PUBLISH STEP: node scripts/bump-terms-version.mjs YYYY-MM-DD --write [--privacy]
  * bumps this constant, the /terms date and the homepage button together.
  * BEFORE PUBLISHING: strip all bracketed counsel notes before publishing (any "[COUNSEL ...]",
  * "[proposed – for counsel]" or "[ownership effective upon IP assignment — for counsel]" text
  * copied in from the attorney-packet drafts). The Terms/Privacy text on this branch has none today.
- * row records the version in effect at that moment.
  *
  * The notice text below is a pointer to the Terms, not legal language. The
  * binding wording lives on the Terms page and is counsel's to write.
