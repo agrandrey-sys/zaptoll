@@ -144,6 +144,14 @@ curl -i "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8V
 When `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` are set, the payment is verified and settled through the Coinbase CDP facilitator (`https://api.cdp.coinbase.com/platform/v2/x402`), and the 402 response includes Bazaar discovery metadata so the endpoint can be listed. If those secrets are missing, or the secret cannot sign a CDP request, settlement stays on the PayAI facilitator and the 402 body is unchanged. If the verdict fails, the payment is not settled.
 token_verdict is a risk signal only: not financial advice, not a recommendation and not a guarantee.
 
+### x402 conformance
+
+[![Tested with x402-conformance](https://img.shields.io/badge/tested%20with-x402--conformance-2ea44f)](https://github.com/atsp-protocol/x402-conformance)
+
+The x402 route is checked with the open [x402-conformance](https://github.com/atsp-protocol/x402-conformance) suite in url mode: unpaid requests only against `https://api.zaptoll.com/x402/token-verdict`, weekly and on demand. `https://api.zaptoll.com/.well-known/x402` lists the paid route, its live terms and this repository. Every response, 402s included, carries `Strict-Transport-Security`.
+
+**Consent:** ZapToll (Northwest Enterprises Inc) agrees to be listed in the x402-conformance matrix and adoption list, to its results being published under the matrix data licence (CC BY 4.0), to showing the badge, and to unpaid live checks (GET and HEAD) of the route above. Matrix row slug: `zaptoll`.
+
 ## Topping up
 
 - **Card:** `POST /v1/billing/stripe/checkout` with `{"amount_usd": 5, "terms_accepted": "2026-12-16"}` returns a Stripe Checkout link ($0.50 to $500). `terms_accepted` must be the current [Terms](https://zaptoll.com/terms) version.

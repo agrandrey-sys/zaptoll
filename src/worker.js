@@ -9,7 +9,7 @@ import { parseTickers, stockQuotes } from './quotes.js';
 import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
 import { parsePropertyArgs, propertyLookup } from './property.js';
 import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
-import { handleX402, X402_PATH } from './x402.js';
+import { handleX402, x402Manifest, X402_MANIFEST_PATH, X402_PATH } from './x402.js';
 import { ACCEPTANCE_NOTICE, optionalAcceptance, readKeyAcceptance, requireExplicitAcceptance, termsHeaders, termsInfo } from './terms.js';
 import { checkVerdictOutcomes } from './token-verdict.js';
 import { deepHealth, usageMetrics } from './metrics.js';
@@ -507,7 +507,26 @@ const DEFAULT_GLAMA_CLAIM = Object.freeze({
   claim: 'glama_claim_Dr8el_v7D0qYyphx-Zc4LEYyG9hi_TQE',
 });
 
+export const HSTS_VALUE = 'max-age=31536000; includeSubDomains';
+
+/** Adds Strict-Transport-Security to every response (402s included). Copies the response when its headers are immutable. */
+export function withSecurityHeaders(response) {
+  if (!response || response.headers.has('strict-transport-security')) return response;
+  try {
+    response.headers.set('strict-transport-security', HSTS_VALUE);
+    return response;
+  } catch {
+    const copy = new Response(response.body, response);
+    copy.headers.set('strict-transport-security', HSTS_VALUE);
+    return copy;
+  }
+}
+
 export async function handleRequest(request, env = {}, deps = {}) {
+  return withSecurityHeaders(await routeRequest(request, env, deps));
+}
+
+async function routeRequest(request, env = {}, deps = {}) {
   const requestId = newEdgeId('req');
   const config = configFromEnv(env);
   const url = new URL(request.url);
@@ -556,6 +575,13 @@ export async function handleRequest(request, env = {}, deps = {}) {
       }
       const days = Math.min(90, Math.max(1, Number.parseInt(url.searchParams.get('days') || '7', 10) || 7));
       return jsonResponse(await usageMetrics(env.DB, { days }), 200, { 'x-request-id': requestId });
+    }
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_MANIFEST_PATH) {
+      const manifest = await x402Manifest(url, { config, fetchImpl });
+      return new Response(request.method === 'HEAD' ? null : JSON.stringify(manifest, null, 2), {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff', ...CORS },
+      });
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_PATH) {
       return await handleX402(request, url, { config, env, fetchImpl, requestId });
