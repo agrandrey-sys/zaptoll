@@ -149,6 +149,11 @@ test('x402: 402 with requirements, free input errors, rejected and unsettled pay
   assert.equal(reqd.extensions, undefined);
   const body = await res.json();
   assert.equal(body.x402Version, 1);
+  // Terms travel with every payment-required answer (body and Link header).
+  assert.equal(body.terms_url, 'https://zaptoll.com/terms');
+  assert.match(body.terms_version, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(body.acceptance, /accept the ZapToll Terms/);
+  assert.match(res.headers.get('link'), /<https:\/\/zaptoll\.com\/terms>; rel="terms-of-service"/);
   assert.equal(body.accepts[0].maxAmountRequired, '20000');
   assert.equal(body.accepts[0].network, 'solana');
   assert.equal(body.grade, undefined);
@@ -190,6 +195,12 @@ test('x402: a settled payment returns the verdict, a receipt header, and logs on
   const v = await db.prepare('SELECT * FROM verdicts WHERE id = ?').bind(body.verdict_id).first();
   assert.equal(v.channel, 'x402');
   assert.ok(!JSON.stringify(v).includes('PayerWallet'));
+  // The settled payment records Terms acceptance against a payer hash, never the address.
+  const tos = await db.prepare("SELECT * FROM terms_acceptances WHERE subject_type = 'x402_payer'").all();
+  assert.equal(tos.results.length, 1);
+  assert.equal(tos.results[0].method, 'x402_payment');
+  assert.ok(!JSON.stringify(tos.results).includes('PayerWallet'));
+  assert.equal(body.terms.terms_url, 'https://zaptoll.com/terms');
 });
 
 test('sandbox top-up is off unless explicitly enabled, and the 402 hint points to real top-ups', async () => {

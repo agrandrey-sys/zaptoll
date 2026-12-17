@@ -1,6 +1,7 @@
 import { HttpError } from './errors.js';
 import { MAX_BALANCE_CREDITS } from './prices.js';
 import { newEdgeApiKey, newEdgeId } from './edge-crypto.js';
+import { TERMS_VERSION } from './terms.js';
 
 function isUnique(err) {
   return /UNIQUE constraint failed/i.test(err?.message || '');
@@ -12,7 +13,7 @@ export function createEdgeBilling(db) {
   }
 
   return {
-    async createKey({ label, starterCredits, requestId }) {
+    async createKey({ label, starterCredits, requestId, acceptanceMethod = 'api_key_create' }) {
       const key = await newEdgeApiKey();
       const id = newEdgeId('key');
       const now = new Date().toISOString();
@@ -36,6 +37,10 @@ export function createEdgeBilling(db) {
           requestId,
           JSON.stringify({ starter: true, credits_added: starterCredits }),
         ),
+        db.prepare(`
+          INSERT OR IGNORE INTO terms_acceptances (id, created_at, terms_version, subject_type, subject_id, method, request_id)
+          VALUES (?, ?, ?, 'key', ?, ?, ?)
+        `).bind(newEdgeId('tos'), now, TERMS_VERSION, id, acceptanceMethod, requestId),
       ]);
       return {
         api_key: key.raw,
@@ -44,7 +49,26 @@ export function createEdgeBilling(db) {
         label,
         balance_credits: starterCredits,
         created_at: now,
+        terms_version: TERMS_VERSION,
+        terms_accepted_at: now,
+        terms_acceptance_method: acceptanceMethod,
       };
+    },
+
+    /** Idempotent per (subject, version, method): the first acceptance time is kept. */
+    async recordTermsAcceptance({ subjectType, subjectId, method, requestId }) {
+      await db.prepare(`
+        INSERT OR IGNORE INTO terms_acceptances (id, created_at, terms_version, subject_type, subject_id, method, request_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `).bind(newEdgeId('tos'), new Date().toISOString(), TERMS_VERSION, subjectType, subjectId, method, requestId || null).run();
+    },
+
+    async listTermsAcceptances(subjectType, subjectId) {
+      const rows = await db.prepare(`
+        SELECT terms_version, method, created_at FROM terms_acceptances
+        WHERE subject_type = ? AND subject_id = ? ORDER BY created_at
+      `).bind(subjectType, subjectId).all();
+      return rows.results || [];
     },
 
     async getKeyByHash(keyHash) {
@@ -196,6 +220,10 @@ export function createEdgeBilling(db) {
             requestId,
             JSON.stringify({ provider, payment_id: paymentId, credits_added: credits }),
           ),
+          ...(provider === 'usdc' ? [db.prepare(`
+            INSERT OR IGNORE INTO terms_acceptances (id, created_at, terms_version, subject_type, subject_id, method, request_id)
+            VALUES (?, ?, ?, 'key', ?, 'usdc_deposit', ?)
+          `).bind(newEdgeId('tos'), now, TERMS_VERSION, keyId, requestId || null)] : []),
         ]);
       } catch (err) {
         if (isUnique(err)) {

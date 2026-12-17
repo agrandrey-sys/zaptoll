@@ -10,6 +10,7 @@ import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArg
 import { parsePropertyArgs, propertyLookup } from './property.js';
 import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
 import { handleX402, X402_PATH } from './x402.js';
+import { ACCEPTANCE_NOTICE, optionalAcceptance, readKeyAcceptance, requireExplicitAcceptance, termsHeaders, termsInfo } from './terms.js';
 import { checkVerdictOutcomes } from './token-verdict.js';
 import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
@@ -27,7 +28,7 @@ const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'Authorization, Content-Type, Idempotency-Key, X-API-Key, Stripe-Signature, X-Zaptoll-Signature, Accept, Mcp-Session-Id',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
-  'access-control-expose-headers': 'X-Credits-Charged, X-Credits-Balance, X-Request-Id, Mcp-Session-Id',
+  'access-control-expose-headers': 'X-Credits-Charged, X-Credits-Balance, X-Request-Id, Mcp-Session-Id, Link, X-Terms-Version',
 };
 
 const STATIC = new Set(['/', '/index.html', '/styles.css', '/app.js', '/favicon.svg', '/favicon.ico']);
@@ -89,6 +90,7 @@ function configFromEnv(env) {
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
     cdpApiKeyId: String(env.CDP_API_KEY_ID || '').trim(),
     cdpApiKeySecret: String(env.CDP_API_KEY_SECRET || '').trim(),
+    requireTermsAcceptance: ['1', 'true', 'yes', 'on'].includes(String(env.ZAPTOLL_REQUIRE_TERMS_ACCEPTANCE || '').toLowerCase()),
     metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),
   };
 }
@@ -108,6 +110,7 @@ function jsonResponse(body, status, extra = {}) {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
+      ...termsHeaders(),
       ...CORS,
       ...extra,
     },
@@ -126,6 +129,7 @@ function errorResponse(err, requestId) {
       message: err instanceof HttpError ? err.message : 'Internal error.',
       request_id: requestId,
       ...extra,
+      ...(status === 402 ? termsInfo() : {}),
     },
   }, status, headers);
 }
@@ -329,6 +333,11 @@ function mcpResult(id, result, stream) {
   });
 }
 
+const MCP_TOOLS_WITH_TERMS = MCP_TOOLS.map((tool) => ({
+  ...tool,
+  _meta: { ...(tool._meta || {}), 'com.zaptoll/terms': { terms_url: termsInfo().terms_url, terms_version: termsInfo().terms_version } },
+}));
+
 async function handleMcp(request, ctx) {
   const accept = request.headers.get('accept') || '';
   const stream = accept.includes('text/event-stream') && !accept.includes('application/json');
@@ -349,11 +358,12 @@ async function handleMcp(request, ctx) {
       protocolVersion: supported.includes(requested) ? requested : '2025-03-26',
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'zaptoll', version: VERSION },
-      instructions: AGENT_INSTRUCTIONS,
+      instructions: AGENT_INSTRUCTIONS + ' ' + ACCEPTANCE_NOTICE,
+      _meta: { 'com.zaptoll/terms': termsInfo() },
     }, stream);
   }
   if (method === 'ping') return mcpResult(id, {}, stream);
-  if (method === 'tools/list') return mcpResult(id, { tools: MCP_TOOLS }, stream);
+  if (method === 'tools/list') return mcpResult(id, { tools: MCP_TOOLS_WITH_TERMS, _meta: { 'com.zaptoll/terms': termsInfo() } }, stream);
   if (method === 'tools/call') {
     try {
       const key = await requireKey(request, ctx.billing, ctx.config);
@@ -609,10 +619,13 @@ export async function handleRequest(request, env = {}, deps = {}) {
       const ip = request.headers.get('cf-connecting-ip') || 'unknown';
       const rate = hitLimit(`create:${ip}`, config.keyCreatePerHour, 3_600_000);
       if (!rate.ok) throw new HttpError(429, 'rate_limited', 'Too many keys from this address.', { retry_after: rate.retryAfter });
+      const acceptance = readKeyAcceptance(body, { require: config.requireTermsAcceptance });
+      if (acceptance.error) throw new HttpError(acceptance.error.status, acceptance.error.code, acceptance.error.message, termsInfo());
       const created = await billing.createKey({
         label: cleanLabel(body?.label),
         starterCredits: config.starterCredits,
         requestId,
+        acceptanceMethod: acceptance.method,
       });
       return jsonResponse({
         object: 'api_key',
@@ -621,6 +634,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         credit_value_usd: CREDIT_VALUE_USD,
         starter_credits: config.starterCredits,
         warning: 'Store this key now. ZapToll cannot show it again.',
+        terms: termsInfo(),
       }, 201, { 'x-request-id': requestId });
     }
 
@@ -636,10 +650,13 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!config.usdcSolanaAddress) {
         throw new HttpError(501, 'usdc_not_configured', 'Set USDC_SOLANA_DEPOSIT_ADDRESS to accept Solana USDC top-ups.');
       }
-      return jsonResponse(usdcTopupPayload({
-        depositAddress: config.usdcSolanaAddress,
-        keyId: key.id,
-      }), 200, { 'x-request-id': requestId });
+      const usdcAcceptance = optionalAcceptance(url.searchParams.get('terms_accepted'));
+      if (usdcAcceptance.error) throw new HttpError(usdcAcceptance.error.status, usdcAcceptance.error.code, usdcAcceptance.error.message, termsInfo());
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: usdcAcceptance.kind === 'explicit' ? 'usdc_instructions_explicit' : 'usdc_instructions', requestId });
+      return jsonResponse({
+        ...usdcTopupPayload({ depositAddress: config.usdcSolanaAddress, keyId: key.id }),
+        terms: termsInfo(),
+      }, 200, { 'x-request-id': requestId });
     }
     if (request.method === 'GET' && (url.pathname === '/v1/balance' || url.pathname === '/v1/wallet')) {
       const key = await requireKey(request, billing, config);
@@ -667,6 +684,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
       }
       const credits = usdToCredits(body?.amount_usd);
       if (credits > 100_000) throw new HttpError(400, 'invalid_amount', 'Sandbox top-ups are capped at $100 per call.');
+      const sandboxAcceptance = optionalAcceptance(body?.terms_accepted);
+      if (sandboxAcceptance.error) throw new HttpError(sandboxAcceptance.error.status, sandboxAcceptance.error.code, sandboxAcceptance.error.message, termsInfo());
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: sandboxAcceptance.kind === 'explicit' ? 'sandbox_topup_explicit' : 'sandbox_topup', requestId });
       const granted = await billing.grant({
         keyId: key.id,
         provider: 'sandbox',
@@ -685,6 +705,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         balance_usd: creditsToUsd(granted.balance_credits),
         payment_id: granted.payment_id,
         sandbox: true,
+        terms: termsInfo(),
       }, 200, { 'x-request-id': requestId });
     }
     if (request.method === 'POST' && url.pathname === '/v1/billing/stripe/checkout') {
@@ -692,6 +713,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!config.stripeSecretKey) {
         throw new HttpError(501, 'stripe_not_configured', 'Set STRIPE_SECRET_KEY to enable card checkout.');
       }
+      const termsError = requireExplicitAcceptance(body?.terms_accepted);
+      if (termsError) throw new HttpError(termsError.status, termsError.code, termsError.message, termsInfo());
       const credits = usdToCredits(body?.amount_usd);
       const cents = wholeCents(body.amount_usd);
       if (cents < 50 || cents > 50_000) throw new HttpError(400, 'invalid_amount', 'Card checkout must be between $0.50 and $500.');
@@ -705,7 +728,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
         cancelUrl: body?.cancel_url || `${origin}/?billing=cancel`,
         fetchImpl,
       });
-      return jsonResponse({ object: 'checkout', provider: 'stripe', id: session.id, url: session.url, credits, amount_usd: creditsToUsd(credits) }, 200);
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'stripe_checkout_explicit', requestId });
+      return jsonResponse({ object: 'checkout', provider: 'stripe', id: session.id, url: session.url, credits, amount_usd: creditsToUsd(credits), terms: termsInfo() }, 200);
     }
     if (request.method === 'POST' && url.pathname === '/v1/web/read') {
       const key = await requireKey(request, billing, config);
