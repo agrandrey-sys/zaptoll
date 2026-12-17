@@ -146,7 +146,7 @@ token_verdict is a risk signal only: not financial advice, not a recommendation 
 
 ## Topping up
 
-- **Card:** `POST /v1/billing/stripe/checkout` with `{"amount_usd": 5, "terms_accepted": "2026-12-14"}` returns a Stripe Checkout link ($0.50 to $500). `terms_accepted` must be the current [Terms](https://zaptoll.com/terms) version.
+- **Card:** `POST /v1/billing/stripe/checkout` with `{"amount_usd": 5, "terms_accepted": "2026-12-16"}` returns a Stripe Checkout link ($0.50 to $500). `terms_accepted` must be the current [Terms](https://zaptoll.com/terms) version.
 - **USDC on Solana:** `GET /v1/billing/usdc` returns the deposit address and a memo to include. Credits land within about a minute.
 
 ## License

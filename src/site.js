@@ -12,7 +12,10 @@ const NEW_TOOL_CARDS = TOOL_CARDS.filter((card) => DATA_TOOL_MAP.has(card.tool))
 
 const ORIGIN = 'https://zaptoll.com';
 const SUPPORT = 'support@zaptoll.com';
-const OPERATOR = 'Selective Ventures LLC';
+// Operator and contracting party on every page (footer, pricing, llms.txt, Terms, Privacy).
+const OPERATOR = 'Northwest Enterprises Inc, a California corporation';
+const CONTRACTING_PARTY = OPERATOR;
+const CONTRACTING_PARTY_SHORT = 'Northwest Enterprises Inc';
 
 function esc(value) {
   return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -221,10 +224,10 @@ ${keyCta({ compact: true })}
 function pagePrivacy() {
   return layout({
     title: 'ZapToll privacy policy',
-    description: 'What Selective Ventures LLC collects when you use ZapToll prepaid API credits: key hashes, a usage ledger, rate-limit IPs, and payment references.',
+    description: 'What Northwest Enterprises Inc collects when you use ZapToll prepaid API credits: key hashes, a usage ledger, rate-limit IPs, and payment references.',
     path: '/privacy',
     body: `<h1>Privacy</h1>
-<p>Last updated December 13, 2026. ZapToll is a prepaid API-credits service operated by ${esc(OPERATOR)}. Contact <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>Last updated December 16, 2026. ZapToll is a prepaid API-credits service operated by ${esc(CONTRACTING_PARTY)}. Contact <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <p>We collect only what we need to run the meter, stop abuse, and credit a payment.</p>
 <ul>
   <li><strong>API keys.</strong> When you create a key we show the secret once. After that we store a SHA-256 hash and a short prefix, plus the label you chose. We cannot show the raw key again.</li>
@@ -244,10 +247,10 @@ function pagePrivacy() {
 function pageTerms() {
   return layout({
     title: 'ZapToll terms of service',
-    description: 'Terms for ZapToll prepaid API credits, operated by Selective Ventures LLC. Pay per successful call. No monthly minimum.',
+    description: 'Terms for ZapToll prepaid API credits, operated by Northwest Enterprises Inc. Pay per successful call. No monthly minimum.',
     path: '/terms',
     body: `<h1>Terms</h1>
-<p>Last updated December 14, 2026. These terms are an agreement between you and ${esc(OPERATOR)} for ZapToll, the prepaid API at zaptoll.com. Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>Last updated December 16, 2026. These terms are an agreement between you and ${esc(CONTRACTING_PARTY)} for ZapToll, the prepaid API at zaptoll.com. Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <h2>The service</h2>
 <p>ZapToll sells prepaid credits you spend on the tools listed on <a href="/pricing">the pricing page</a>. 1 credit = $0.001. There is no monthly minimum. A new key may include a starter grant. The grant amount is whatever <code>GET /v1/pricing</code> reports for that server, and we can change the grant for keys created later.</p>
 <h2>Calls and refunds</h2>
@@ -272,9 +275,9 @@ function pageTerms() {
 </ol>
 <p><strong>Short disclaimer</strong> (included in every token_verdict response): Risk signal only. Not financial advice, not a recommendation to buy or sell, and not a guarantee. These automated checks of public on-chain and market data can miss scams and can flag safe tokens. Do your own research; you are responsible for your trades.</p>
 <h2>Liability</h2>
-<p>To the extent the law allows, ${esc(OPERATOR)} is not liable for lost profits or upstream data, and our total liability related to the service is limited to the amount you paid us for credits in the three months before the claim. The starter grant is not a payment.</p>
+<p>To the extent the law allows, ${esc(CONTRACTING_PARTY_SHORT)} is not liable for lost profits or upstream data, and our total liability related to the service is limited to the amount you paid us for credits in the three months before the claim. The starter grant is not a payment.</p>
 <h2>Disputes</h2>
-<p>Email ${SUPPORT} first. If we cannot resolve a dispute that way, it will be handled in a court that has jurisdiction over ${esc(OPERATOR)}. These terms do not name a venue we have not established in this document.</p>`,
+<p>Email ${SUPPORT} first. If we cannot resolve a dispute that way, it will be handled in a court that has jurisdiction over ${esc(CONTRACTING_PARTY_SHORT)}. These terms do not name a venue we have not established in this document.</p>`,
   });
 }
 

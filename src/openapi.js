@@ -198,7 +198,7 @@ export function buildOpenAPI(starterCredits) {
         get: { summary: 'Deep health: 200 when D1 and Solana RPC work (503 otherwise); status degraded when DexScreener is rate limited. Cached 30 s.' },
       },
       '/v1/billing/stripe/checkout': {
-        post: { summary: 'Create a Stripe Checkout session', description: 'Body: { "amount_usd": 5, "terms_accepted": "2026-12-14" }. terms_accepted must equal the current Terms version (https://zaptoll.com/terms); missing gives 400 terms_not_accepted, an old version gives 409 terms_version_mismatch.', security: [{ bearer: [] }] },
+        post: { summary: 'Create a Stripe Checkout session', description: 'Body: { "amount_usd": 5, "terms_accepted": "2026-12-16" }. terms_accepted must equal the current Terms version (https://zaptoll.com/terms); missing gives 400 terms_not_accepted, an old version gives 409 terms_version_mismatch.', security: [{ bearer: [] }] },
       },
       '/v1/billing/stripe/webhook': {
         post: { summary: 'Stripe webhook. Verifies Stripe-Signature with STRIPE_WEBHOOK_SECRET.' },
