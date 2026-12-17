@@ -123,7 +123,7 @@
         <li>
           <span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg></span>
           <h3>1. Get a free key</h3>
-          <p>A key is like a password for your AI. One is made for you on this page, with $5 of free use. No sign-up, no card.</p>
+          <p>A key is like a password for your AI. Press the button on this page to make one, with $5 of free use. No sign-up, no card.</p>
         </li>
         <li>
           <span class="step-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7zM12 16v5"/></svg></span>
@@ -266,7 +266,8 @@
         </div>
       </div>
       <div class="key-actions">
-        <button id="generate-key" type="button">Make a new key</button>
+        <button id="generate-key" type="button" data-terms-version="2026-12-14">Create free key and accept Terms</button>
+        <p class="hint terms-note" id="terms-note">By pressing the button you accept the <a href="/terms">ZapToll Terms</a> (version 2026-12-14) and confirm you have read the <a href="/privacy">Privacy notes</a>. If an AI agent creates or uses a key for you, it does so on your behalf.</p>
         <details class="tech">
           <summary>Already have a key?</summary>
           <form id="paste-form" class="paste">
@@ -541,7 +542,7 @@
             <button type="submit">Look up · 10 credits</button>
           </form>
           <div class="topup-row">
-            <button id="topup" type="button">Add $5.00 sandbox credits</button>
+            <button id="topup" type="button">Add $5.00 sandbox credits and accept Terms</button>
             <p id="topup-note">Demo money for this server. Not a real card or USDC charge.</p>
           </div>
         </div>
