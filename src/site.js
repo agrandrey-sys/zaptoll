@@ -1,7 +1,8 @@
 import { faviconIco, iconPng, iconSvg } from './brand-icon.js';
 import { MCP_TOOLS, TOOL_EXAMPLES } from './mcp-tools.js';
 import { buildOpenAPI } from './openapi.js';
-import { creditsToUsd, PRICES } from './prices.js';
+import { formatUsd, PRICES } from './prices.js';
+import { workerFetchHosts } from './upstream.js';
 import { VERSION } from './version.js';
 import { SAMPLES } from './samples.js';
 import { CHECKED_ON, COMPARE, MEASURED_ON, TOOL_CARDS, WORKFLOWS, cardCredits, priceText } from './catalog.js';
@@ -198,7 +199,7 @@ function pagePricing(starterCredits) {
     ...NEW_TOOL_CARDS.map((card) => [card.tool, PRICES[card.priceKey].method + ' ' + PRICES[card.priceKey].path, PRICES[card.priceKey].credits, PRICES[card.priceKey].summary]),
     ['wallet_balance', 'GET /v1/wallet', 0, 'Credit balance. Free.'],
   ];
-  const bodyRows = rows.map(([tool, path, credits, summary]) => `<tr><td><code>${esc(tool)}</code></td><td><code>${esc(path)}</code></td><td>${credits}</td><td>$${creditsToUsd(credits)}</td><td>${esc(summary)}</td></tr>`).join('');
+  const bodyRows = rows.map(([tool, path, credits, summary]) => `<tr><td><code>${esc(tool)}</code></td><td><code>${esc(path)}</code></td><td>${credits}</td><td>$${formatUsd(credits)}</td><td>${esc(summary)}</td></tr>`).join('');
   return layout({
     title: 'ZapToll pricing: pay per call, no monthly minimum',
     description: 'ZapToll prices: 2 credits for the cheapest page text, 3 for a stock, crypto, FX, weather or economic data call, 5 to read or screenshot a page or for earnings dates, building permits or ZIP housing trends, 10 for a web search, insider trades, SEC lookup, company financials, flood or fire zone, or demographics, 20 for a PDF, all-hazard risk or a pre-trade token verdict, 25 for an insurance estimate, 50 for a full US property check, and free balance checks. 1 credit = $0.001.',
@@ -207,7 +208,7 @@ function pagePricing(starterCredits) {
 ${keyCta({ compact: true })}
 <p>Daily workflows and their cost per run: <a href="/capabilities#workflows">Capabilities</a>.</p>
 <p>Prepaid credits. 1 credit = $0.001. No monthly minimum and no seats. You pay the posted price of a successful call. If the upstream fails, the credits are refunded. If the balance cannot cover the call, the API returns 402 and the balance stays the same.</p>
-<p>A new key on this server starts with <strong>${starterCredits.toLocaleString('en-US')} credits ($${creditsToUsd(starterCredits)})</strong>. <a href="/v1/pricing">GET /v1/pricing</a> is the live figure.</p>
+<p>A new key on this server starts with <strong>${starterCredits.toLocaleString('en-US')} credits ($${formatUsd(starterCredits)})</strong>. <a href="/v1/pricing">GET /v1/pricing</a> is the live figure.</p>
 <table>
   <thead><tr><th>Tool</th><th>REST</th><th>Credits</th><th>USD</th><th>What you get</th></tr></thead>
   <tbody>${bodyRows}</tbody>
@@ -224,17 +225,22 @@ function pagePrivacy() {
     description: 'What Selective Ventures LLC collects when you use ZapToll prepaid API credits: key hashes, a usage ledger, rate-limit IPs, and payment references.',
     path: '/privacy',
     body: `<h1>Privacy</h1>
-<p>Last updated December 13, 2026. ZapToll is a prepaid API-credits service operated by ${esc(OPERATOR)}. Contact <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>Last updated December 17, 2026. ZapToll is a prepaid API-credits service operated by ${esc(OPERATOR)}. Contact <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <p>We collect only what we need to run the meter, stop abuse, and credit a payment.</p>
 <ul>
   <li><strong>API keys.</strong> When you create a key we show the secret once. After that we store a SHA-256 hash and a short prefix, plus the label you chose. We cannot show the raw key again.</li>
   <li><strong>Usage ledger.</strong> Each call records the time, endpoint, HTTP status, latency, credits, and balance afterward. That ledger is how you and we can see what a key spent.</li>
   <li><strong>IP addresses.</strong> We use the caller IP to rate-limit key creation and, on the hosted service, to apply the per-key limit. We do not sell IP addresses and we do not use them for advertising.</li>
-  <li><strong>Payments.</strong> A card top-up stores the Stripe event id, the amount, and the key id so the same event is not credited twice. A USDC top-up stores the chain, the transaction id, the amount, and the key id from the memo. We do not take custody of a wallet seed, and we do not see your card number.</li>
-  <li><strong>Pages you ask us to read.</strong> The URL and the extracted text are returned to that call. We do not build a public search index from pages we fetch for you.</li>
+  <li><strong>Payments.</strong> A card top-up stores the Stripe event id, the amount, and the key id so the same event is not credited twice. A USDC top-up stores the chain, the transaction id, the amount, and the key id from the memo. An x402 payment stores the network, asset, amount, transaction id, resource, verdict id, and a one-way hash of the payer. We do not take custody of a wallet seed, and we do not see your card number.</li>
+  <li><strong>Token verdict log.</strong> Each paid token_verdict stores the time, chain, token or wallet address that was checked, kind, grade, score, confidence, reasons (cut at 4,000 characters), price, liquidity, the top trading pair, whether the answer was served from cache, and the channel (credits or x402). The API key is not stored. A short one-way hash of the payer is stored so we can count unique payers. The code does not delete these rows. A later job reads them to record price and liquidity about 24 hours and 7 days after the call. Totals, without the payer hash, are on <a href="${TRACK_RECORD_PATH}">the token verdict track record</a>.</li>
+  <li><strong>Pages you ask us to read.</strong> The URL and the extracted text are returned to that call. We do not build a public search index from pages we fetch for you. A screenshot is returned to that call the same way.</li>
   <li><strong>Playground.</strong> The homepage stores the starter key in your browser's localStorage. We do not set a tracking cookie for that.</li>
 </ul>
-<p>We do not sell personal information. We share it with the infrastructure that runs the service (Cloudflare for the hosted API, Stripe if you pay by card, and the public sources you asked us to read: the page itself, Coinbase or CoinGecko, and SEC EDGAR) and when the law requires it.</p>
+<p>We do not sell personal information. We share it with the infrastructure that runs the service (Cloudflare for the hosted API and for browser screenshots, Stripe if you pay by card) and with the public sources a call needs, and when the law requires it. Your API key is not sent to those sources.</p>
+<p>Before we fetch a URL you name, we ask cloudflare-dns.com where the name points, and we refuse private addresses. Card checkout calls api.stripe.com. Token checks read Solana at api.mainnet-beta.solana.com, or mainnet.helius-rpc.com when that RPC is configured, and EVM chains at the PublicNode, Alchemy, Base, BNB Chain, Arbitrum, and Polygon hosts in the list below. Market figures for those checks come from api.dexscreener.com. x402 settlement calls facilitator.payai.network, or api.cdp.coinbase.com when Coinbase CDP keys are set. Other tools call the hosts below when that tool runs. A page, PDF, or screenshot fetches the URL you named.</p>
+<ul>
+${workerFetchHosts().map((host) => `<li><code>${esc(host)}</code></li>`).join('\n')}
+</ul>
 <p>We keep the ledger and key record while the key exists and as long as we need them for accounting, refunds, and abuse prevention. Email ${SUPPORT} if you want us to look up or delete the records for a key id you control. Deleting a key removes the ability to spend its balance.</p>
 <p>ZapToll is not directed at children, and we do not knowingly collect information from children.</p>
 <p>If this policy changes, the new text will be on this page with a new date.</p>`,
@@ -247,7 +253,7 @@ function pageTerms() {
     description: 'Terms for ZapToll prepaid API credits, operated by Selective Ventures LLC. Pay per successful call. No monthly minimum.',
     path: '/terms',
     body: `<h1>Terms</h1>
-<p>Last updated December 14, 2026. These terms are an agreement between you and ${esc(OPERATOR)} for ZapToll, the prepaid API at zaptoll.com. Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
+<p>Last updated December 17, 2026. These terms are an agreement between you and ${esc(OPERATOR)} for ZapToll, the prepaid API at zaptoll.com. Questions: <a href="mailto:${SUPPORT}">${SUPPORT}</a>.</p>
 <h2>The service</h2>
 <p>ZapToll sells prepaid credits you spend on the tools listed on <a href="/pricing">the pricing page</a>. 1 credit = $0.001. There is no monthly minimum. A new key may include a starter grant. The grant amount is whatever <code>GET /v1/pricing</code> reports for that server, and we can change the grant for keys created later.</p>
 <h2>Calls and refunds</h2>
@@ -272,9 +278,9 @@ function pageTerms() {
 </ol>
 <p><strong>Short disclaimer</strong> (included in every token_verdict response): Risk signal only. Not financial advice, not a recommendation to buy or sell, and not a guarantee. These automated checks of public on-chain and market data can miss scams and can flag safe tokens. Do your own research; you are responsible for your trades.</p>
 <h2>Liability</h2>
-<p>To the extent the law allows, ${esc(OPERATOR)} is not liable for lost profits or upstream data, and our total liability related to the service is limited to the amount you paid us for credits in the three months before the claim. The starter grant is not a payment.</p>
+<p>To the extent the law allows, ${esc(OPERATOR)} is not liable for lost profits or for upstream data, and our total liability related to the service is limited to the amount you paid us for credits in the three months before the claim. The starter grant is not a payment.</p>
 <h2>Disputes</h2>
-<p>Email ${SUPPORT} first. If we cannot resolve a dispute that way, it will be handled in a court that has jurisdiction over ${esc(OPERATOR)}. These terms do not name a venue we have not established in this document.</p>`,
+<p>Email ${SUPPORT} first. If we cannot resolve a dispute that way, it will be handled in a court that has jurisdiction over ${esc(OPERATOR)}. These terms do not name a venue.</p>`,
   });
 }
 
@@ -303,7 +309,7 @@ function pageSec() {
     description: 'Look up a public company by name, CIK, or ticker. Addresses, SIC, and recent 10-K, 10-Q, 8-K, and Form 4 filings. 10 credits per call.',
     heading: 'SEC filings API for AI agents',
     lede: 'records_entity looks up one SEC filer and returns the profile an agent can cite: legal name, business and mailing addresses, SIC, CIK and tickers, and recent 10-K, 10-Q, 8-K, and Form 4 filings with archive URLs.',
-    body: `<p>Price: ${PRICES.records.credits} credits ($${creditsToUsd(PRICES.records.credits)}) per successful lookup. Use it when the task is the filing record. For a live crypto price, or a five-filing snapshot attached to a quote, use market_pulse instead. To read the text of a filing URL this tool returns, pass that URL to web_read.</p>
+    body: `<p>Price: ${PRICES.records.credits} credits ($${formatUsd(PRICES.records.credits)}) per successful lookup. Use it when the task is the filing record. For a live crypto price, or a five-filing snapshot attached to a quote, use market_pulse instead. To read the text of a filing URL this tool returns, pass that URL to web_read.</p>
 <pre class="snippet">curl -s "${ORIGIN}/v1/records/entity?ticker=AAPL" \\
   -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>
 <p>The same lookup is the MCP tool <code>records_entity</code> at <code>${ORIGIN}/mcp</code>.</p>`,
@@ -333,7 +339,7 @@ function pageCrypto() {
     description: 'BTC, ETH, SOL, and other USD prices for MCP clients, from Coinbase with a CoinGecko fallback. 3 credits per call. Optional SEC ticker snapshot.',
     heading: 'Crypto price MCP',
     lede: 'market_pulse quotes up to eight USD crypto pairs. Coinbase is the first source and CoinGecko is the fallback. Omit the arguments and it quotes BTC, ETH, and SOL.',
-    body: `<p>Price: ${PRICES.market.credits} credits ($${creditsToUsd(PRICES.market.credits)}) per successful call. Pass <code>ticker</code> only when you also want a thin SEC snapshot (CIK, SIC, five filings). A full filer profile is records_entity, not this tool. These quotes are not a trading recommendation.</p>
+    body: `<p>Price: ${PRICES.market.credits} credits ($${formatUsd(PRICES.market.credits)}) per successful call. Pass <code>ticker</code> only when you also want a thin SEC snapshot (CIK, SIC, five filings). A full filer profile is records_entity, not this tool. These quotes are not a trading recommendation.</p>
 <pre class="snippet">curl -s "${ORIGIN}/v1/market/pulse?assets=BTC,ETH,SOL" \\
   -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>
 <p>MCP name: <code>market_pulse</code>. Endpoint: <code>${ORIGIN}/mcp</code>.</p>`,
@@ -361,7 +367,7 @@ function pageStocks() {
     description: 'Delayed US stock quotes for MCP clients: price, change, day range, volume, and timestamp for up to 5 tickers. 3 credits per call.',
     heading: 'Stock quote MCP',
     lede: 'stock_quote returns price, change, percent change, open, day high and low, previous close, volume, and the market timestamp for up to five US tickers in one call. Quotes are delayed up to 15 minutes and cached for 30 seconds. They are not investment advice.',
-    body: `<p>Price: ${PRICES.stockQuote.credits} credits ($${creditsToUsd(PRICES.stockQuote.credits)}) per successful call, whatever the number of tickers. Unknown tickers come back as warnings. For crypto, use <code>market_pulse</code>. For a company's filings, use <code>records_entity</code>.</p>
+    body: `<p>Price: ${PRICES.stockQuote.credits} credits ($${formatUsd(PRICES.stockQuote.credits)}) per successful call, whatever the number of tickers. Unknown tickers come back as warnings. For crypto, use <code>market_pulse</code>. For a company's filings, use <code>records_entity</code>.</p>
 <pre class="snippet">curl -s "${ORIGIN}/v1/stocks/quote?tickers=AAPL,MSFT" \\
   -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>
 <p>MCP name: <code>stock_quote</code>. Endpoint: <code>${ORIGIN}/mcp</code>.</p>`,
@@ -429,7 +435,7 @@ ${TOOL_CARDS.map((card) => `<tr><td><a href="/capabilities#${card.tool}">${esc(c
 
 function workflowTable() {
   return `<table class="cap-table"><thead><tr><th>Daily workflow</th><th>Tools per run</th><th>Cost per run</th><th>How often</th><th>About per day</th></tr></thead><tbody>
-${WORKFLOWS.map((w) => `<tr><td><strong>${esc(w.name)}</strong><br><span class="muted">${esc(w.plain)}</span></td><td>${w.steps.map(([t, why]) => toolChip(t) + ' <span class="muted">' + esc(why) + '</span>').join('<br>')}</td><td>${w.credits} credits ($${creditsToUsd(w.credits)})</td><td>${esc(w.cadence)}</td><td>$${creditsToUsd(w.credits * w.runsPerDay)}</td></tr>`).join('\n')}
+${WORKFLOWS.map((w) => `<tr><td><strong>${esc(w.name)}</strong><br><span class="muted">${esc(w.plain)}</span></td><td>${w.steps.map(([t, why]) => toolChip(t) + ' <span class="muted">' + esc(why) + '</span>').join('<br>')}</td><td>${w.credits} credits ($${formatUsd(w.credits)})</td><td>${esc(w.cadence)}</td><td>$${formatUsd(w.credits * w.runsPerDay)}</td></tr>`).join('\n')}
 </tbody></table>`;
 }
 
@@ -563,15 +569,15 @@ function pageStockAgent() {
     description: 'Give an AI agent live delayed stock quotes, SEC filer profiles and filings, and web search through one MCP key. Sample calls and real outputs. About 2.3 cents per research run.',
     path: '/stock-research-agent',
     body: `<h1>Build a stock research agent</h1>
-${glance({ capability: 'For any US stock: the current price, the company\'s official SEC record and recent filings, and the latest news with links.', inputs: 'A ticker, for example <code>NVDA</code>', outputs: 'Price and daily change, legal name, industry, recent 10-K/10-Q/8-K/Form 4 filings with links, 3 to 10 news results', tools: '<code>stock_quote</code>, <code>records_entity</code>, <code>web_search</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per run' })}
+${glance({ capability: 'For any US stock: the current price, the company\'s official SEC record and recent filings, and the latest news with links.', inputs: 'A ticker, for example <code>NVDA</code>', outputs: 'Price and daily change, legal name, industry, recent 10-K/10-Q/8-K/Form 4 filings with links, 3 to 10 news results', tools: '<code>stock_quote</code>, <code>records_entity</code>, <code>web_search</code>', price: perRun + ' credits ($' + formatUsd(perRun) + ') per run' })}
 <p>A research agent needs three things: a price, the company's official record, and what people are saying about it. ZapToll gives an agent all three through one MCP connection and one prepaid balance. No data-vendor contracts, no monthly minimum.</p>
 ${startBlock()}
 <h2>What one research run costs</h2>
 <table><thead><tr><th>Step</th><th>Tool</th><th>Credits</th><th>USD</th></tr></thead><tbody>
-<tr><td>Delayed quote, up to 5 tickers</td><td><code>stock_quote</code></td><td>${PRICES.stockQuote.credits}</td><td>$${creditsToUsd(PRICES.stockQuote.credits)}</td></tr>
-<tr><td>SEC profile and recent filings</td><td><code>records_entity</code></td><td>${PRICES.records.credits}</td><td>$${creditsToUsd(PRICES.records.credits)}</td></tr>
-<tr><td>News and context</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${creditsToUsd(PRICES.webSearch.credits)}</td></tr>
-<tr><td><strong>One full run</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${creditsToUsd(perRun)}</strong></td></tr>
+<tr><td>Delayed quote, up to 5 tickers</td><td><code>stock_quote</code></td><td>${PRICES.stockQuote.credits}</td><td>$${formatUsd(PRICES.stockQuote.credits)}</td></tr>
+<tr><td>SEC profile and recent filings</td><td><code>records_entity</code></td><td>${PRICES.records.credits}</td><td>$${formatUsd(PRICES.records.credits)}</td></tr>
+<tr><td>News and context</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${formatUsd(PRICES.webSearch.credits)}</td></tr>
+<tr><td><strong>One full run</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${formatUsd(perRun)}</strong></td></tr>
 </tbody></table>
 <p>The $5 starter balance covers about ${Math.floor(5000 / perRun)} full runs. Add <code>pdf_extract</code> (${PRICES.pdfExtract.credits} credits) to read a filing PDF.</p>
 <h2>1. Price</h2>
@@ -630,15 +636,15 @@ function pagePropertyAgent() {
     description: 'Give an AI agent a US address check with FEMA flood zone and census neighborhood figures, plus web search and PDF reading. Sample calls and real outputs. About 6 cents per property.',
     path: '/property-due-diligence-agent',
     body: `<h1>Build a property due-diligence agent</h1>
-${glance({ capability: 'For any US street address: confirm it exists, locate it, check the FEMA flood zone, size up the neighborhood and find public context.', inputs: 'A US street address, for example <code>233 S Wacker Dr, Chicago, IL 60606</code>', outputs: 'Official matched address, coordinates, county and census tract, FEMA flood zone and hazard flag, census-tract median home value, rent and income, web results', tools: '<code>property_lookup</code>, <code>web_search</code>, optional <code>pdf_extract</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per property, +' + PRICES.pdfExtract.credits + ' with a PDF', notIncluded: 'Owner names, beds, baths, square feet, sale history, valuations' })}
+${glance({ capability: 'For any US street address: confirm it exists, locate it, check the FEMA flood zone, size up the neighborhood and find public context.', inputs: 'A US street address, for example <code>233 S Wacker Dr, Chicago, IL 60606</code>', outputs: 'Official matched address, coordinates, county and census tract, FEMA flood zone and hazard flag, census-tract median home value, rent and income, web results', tools: '<code>property_lookup</code>, <code>web_search</code>, optional <code>pdf_extract</code>', price: perRun + ' credits ($' + formatUsd(perRun) + ') per property, +' + PRICES.pdfExtract.credits + ' with a PDF', notIncluded: 'Owner names, beds, baths, square feet, sale history, valuations' })}
 <p>Before an agent tells a buyer, lender or insurer anything about an address, it should confirm the address exists, locate it, check flood risk and understand the neighborhood. <code>property_lookup</code> does that from public US government data in one call.</p>
 ${startBlock()}
 <h2>What one property costs</h2>
 <table><thead><tr><th>Step</th><th>Tool</th><th>Credits</th><th>USD</th></tr></thead><tbody>
-<tr><td>Address, flood zone, neighborhood</td><td><code>property_lookup</code></td><td>${PRICES.propertyLookup.credits}</td><td>$${creditsToUsd(PRICES.propertyLookup.credits)}</td></tr>
-<tr><td>Public context about the property</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${creditsToUsd(PRICES.webSearch.credits)}</td></tr>
-<tr><td>Read a public PDF (optional)</td><td><code>pdf_extract</code></td><td>${PRICES.pdfExtract.credits}</td><td>$${creditsToUsd(PRICES.pdfExtract.credits)}</td></tr>
-<tr><td><strong>Lookup plus search</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${creditsToUsd(perRun)}</strong></td></tr>
+<tr><td>Address, flood zone, neighborhood</td><td><code>property_lookup</code></td><td>${PRICES.propertyLookup.credits}</td><td>$${formatUsd(PRICES.propertyLookup.credits)}</td></tr>
+<tr><td>Public context about the property</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${formatUsd(PRICES.webSearch.credits)}</td></tr>
+<tr><td>Read a public PDF (optional)</td><td><code>pdf_extract</code></td><td>${PRICES.pdfExtract.credits}</td><td>$${formatUsd(PRICES.pdfExtract.credits)}</td></tr>
+<tr><td><strong>Lookup plus search</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${formatUsd(perRun)}</strong></td></tr>
 </tbody></table>
 <p>The $5 starter balance covers about ${Math.floor(5000 / perRun)} properties at that rate.</p>
 <h2>1. Check the address</h2>
@@ -683,11 +689,11 @@ print("Tract median home value:", n["median_home_value_usd"], "| median rent:", 
 <h2>4. Go deeper: hazards, insurance and the market</h2>
 <p>Four more tools turn a lead check into a deal screen. Each takes the same address (or a ZIP code for demographics):</p>
 <table><thead><tr><th>Question</th><th>Tool</th><th>Credits</th><th>USD</th></tr></thead><tbody>
-<tr><td>Which natural hazards matter here? (18 FEMA hazards, riskiest first, plus flood zone)</td><td><code>property_risk</code></td><td>${PRICES.propertyRisk.credits}</td><td>$${creditsToUsd(PRICES.propertyRisk.credits)}</td></tr>
-<tr><td>Is it in a wildfire zone? (CAL FIRE zone in California, FEMA wildfire rating everywhere)</td><td><code>fire_zone</code></td><td>${PRICES.fireZone.credits}</td><td>$${creditsToUsd(PRICES.fireZone.credits)}</td></tr>
-<tr><td>Roughly what will insurance cost? (a range, never a quote)</td><td><code>insurance_estimate</code></td><td>${PRICES.insuranceEstimate.credits}</td><td>$${creditsToUsd(PRICES.insuranceEstimate.credits)}</td></tr>
-<tr><td>What does the ZIP code look like? (income, rents, home values, vacancy)</td><td><code>area_demographics</code></td><td>${PRICES.areaDemographics.credits}</td><td>$${creditsToUsd(PRICES.areaDemographics.credits)}</td></tr>
-<tr><td>Today's 30-year mortgage rate</td><td><code>economic_indicator</code></td><td>${PRICES.economicIndicator.credits}</td><td>$${creditsToUsd(PRICES.economicIndicator.credits)}</td></tr>
+<tr><td>Which natural hazards matter here? (18 FEMA hazards, riskiest first, plus flood zone)</td><td><code>property_risk</code></td><td>${PRICES.propertyRisk.credits}</td><td>$${formatUsd(PRICES.propertyRisk.credits)}</td></tr>
+<tr><td>Is it in a wildfire zone? (CAL FIRE zone in California, FEMA wildfire rating everywhere)</td><td><code>fire_zone</code></td><td>${PRICES.fireZone.credits}</td><td>$${formatUsd(PRICES.fireZone.credits)}</td></tr>
+<tr><td>Roughly what will insurance cost? (a range, never a quote)</td><td><code>insurance_estimate</code></td><td>${PRICES.insuranceEstimate.credits}</td><td>$${formatUsd(PRICES.insuranceEstimate.credits)}</td></tr>
+<tr><td>What does the ZIP code look like? (income, rents, home values, vacancy)</td><td><code>area_demographics</code></td><td>${PRICES.areaDemographics.credits}</td><td>$${formatUsd(PRICES.areaDemographics.credits)}</td></tr>
+<tr><td>Today's 30-year mortgage rate</td><td><code>economic_indicator</code></td><td>${PRICES.economicIndicator.credits}</td><td>$${formatUsd(PRICES.economicIndicator.credits)}</td></tr>
 </tbody></table>
 <pre class="snippet">curl -s -G "${ORIGIN}/v1/property/insurance-estimate" \\
   -H "Authorization: Bearer zt_live_YOUR_KEY" \\
@@ -775,7 +781,7 @@ function pageGuides() {
   const stock = PRICES.stockQuote.credits + PRICES.records.credits + PRICES.webSearch.credits;
   const prop = PRICES.propertyLookup.credits + PRICES.webSearch.credits;
   const ins = PRICES.insiderTrades.credits + PRICES.stockQuote.credits + PRICES.earningsCalendar.credits;
-  const row = (href, title, builds, tools, credits, level) => `<tr><td><a href="${href}">${title}</a></td><td>${builds}</td><td>${tools.map(toolChip).join(' ')}</td><td>${credits} credits ($${creditsToUsd(credits)})</td><td>${level}</td></tr>`;
+  const row = (href, title, builds, tools, credits, level) => `<tr><td><a href="${href}">${title}</a></td><td>${builds}</td><td>${tools.map(toolChip).join(' ')}</td><td>${credits} credits ($${formatUsd(credits)})</td><td>${level}</td></tr>`;
   return layout({
     title: 'ZapToll guides: build AI agents with live market, web and property data',
     description: 'Copy-paste tutorials for building AI agents on ZapToll: daily stock and crypto watchlist, insider buying alerts, stock research, property due diligence. Every guide lists tools, inputs, outputs and the cost per run, with real outputs.',
@@ -810,7 +816,7 @@ function pageGuideWatchlist() {
     description: 'Tutorial: talk to an MCP server with plain JSON-RPC, then build a daily watchlist brief with stock quotes, crypto prices, SEC filings and news. Real calls and output. Free key, no signup.',
     path: '/guides/stock-watchlist-agent-mcp',
     body: `<h1>Build a daily stock and crypto watchlist agent over MCP</h1>
-${glance({ capability: 'A morning brief: prices for up to 5 stocks, BTC and ETH, then the biggest mover\'s latest SEC filing and the news behind the move.', inputs: 'Up to 5 tickers', outputs: 'A plain-text brief with prices, percent moves, the latest filing link and 3 news links', tools: '<code>stock_quote</code>, <code>market_pulse</code>, <code>records_entity</code>, <code>web_search</code>, <code>wallet_balance</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per brief' })}
+${glance({ capability: 'A morning brief: prices for up to 5 stocks, BTC and ETH, then the biggest mover\'s latest SEC filing and the news behind the move.', inputs: 'Up to 5 tickers', outputs: 'A plain-text brief with prices, percent moves, the latest filing link and 3 news links', tools: '<code>stock_quote</code>, <code>market_pulse</code>, <code>records_entity</code>, <code>web_search</code>, <code>wallet_balance</code>', price: perRun + ' credits ($' + formatUsd(perRun) + ') per brief' })}
 ${keyCta({ compact: true })}
 <p>By the end of this guide you will have a script that prints a morning brief for up to five tickers: prices, the crypto backdrop, and a closer look at the day's biggest mover (its latest SEC filing and the news behind the move). You will also see the raw MCP messages underneath, so you can wire the same tools into any agent framework.</p>
 <p>Everything below was run against the live service on ${CAPTURED}. Outputs are real and trimmed.</p>
@@ -822,12 +828,12 @@ ${keyCta({ compact: true })}
 </ul>
 <h2>What it costs</h2>
 <table><thead><tr><th>Step</th><th>Tool</th><th>Credits</th><th>USD</th></tr></thead><tbody>
-<tr><td>Prices for up to 5 tickers</td><td><code>stock_quote</code></td><td>${PRICES.stockQuote.credits}</td><td>$${creditsToUsd(PRICES.stockQuote.credits)}</td></tr>
-<tr><td>BTC and ETH</td><td><code>market_pulse</code></td><td>${PRICES.market.credits}</td><td>$${creditsToUsd(PRICES.market.credits)}</td></tr>
-<tr><td>SEC record of the biggest mover</td><td><code>records_entity</code></td><td>${PRICES.records.credits}</td><td>$${creditsToUsd(PRICES.records.credits)}</td></tr>
-<tr><td>News on the biggest mover</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${creditsToUsd(PRICES.webSearch.credits)}</td></tr>
+<tr><td>Prices for up to 5 tickers</td><td><code>stock_quote</code></td><td>${PRICES.stockQuote.credits}</td><td>$${formatUsd(PRICES.stockQuote.credits)}</td></tr>
+<tr><td>BTC and ETH</td><td><code>market_pulse</code></td><td>${PRICES.market.credits}</td><td>$${formatUsd(PRICES.market.credits)}</td></tr>
+<tr><td>SEC record of the biggest mover</td><td><code>records_entity</code></td><td>${PRICES.records.credits}</td><td>$${formatUsd(PRICES.records.credits)}</td></tr>
+<tr><td>News on the biggest mover</td><td><code>web_search</code></td><td>${PRICES.webSearch.credits}</td><td>$${formatUsd(PRICES.webSearch.credits)}</td></tr>
 <tr><td>Balance check</td><td><code>wallet_balance</code></td><td>0</td><td>free</td></tr>
-<tr><td><strong>One brief</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${creditsToUsd(perRun)}</strong></td></tr>
+<tr><td><strong>One brief</strong></td><td></td><td><strong>${perRun}</strong></td><td><strong>$${formatUsd(perRun)}</strong></td></tr>
 </tbody></table>
 <p>The $5 starter balance covers about ${Math.floor(5000 / perRun)} daily briefs. Failed calls are refunded.</p>
 
@@ -911,16 +917,16 @@ function pageGuideInsider() {
     description: 'Tutorial: scan SEC Form 4 filings for open-market insider purchases every hour, then add the stock price and the next earnings date. Real calls and output. About 2 cents per scan. Free key, no signup.',
     path: '/guides/insider-trade-alerts-agent',
     body: '<h1>Build an insider buying alerts agent</h1>\n'
-      + glance({ capability: 'Every hour: find new open-market insider purchases across the market (SEC Form 4), then add the current price and the next estimated earnings date for each name.', inputs: 'Nothing for the market-wide scan, or a list of tickers you follow', outputs: 'Who bought, their role, shares, price, dollar value, 10b5-1 flag, the filing link, the stock price and the next earnings window', tools: '<code>insider_trades</code>, <code>stock_quote</code>, <code>earnings_calendar</code>', price: perRun + ' credits ($' + creditsToUsd(perRun) + ') per scan, covering up to 5 flagged names', notIncluded: 'Congressional trades, short interest, investment advice' })
+      + glance({ capability: 'Every hour: find new open-market insider purchases across the market (SEC Form 4), then add the current price and the next estimated earnings date for each name.', inputs: 'Nothing for the market-wide scan, or a list of tickers you follow', outputs: 'Who bought, their role, shares, price, dollar value, 10b5-1 flag, the filing link, the stock price and the next earnings window', tools: '<code>insider_trades</code>, <code>stock_quote</code>, <code>earnings_calendar</code>', price: perRun + ' credits ($' + formatUsd(perRun) + ') per scan, covering up to 5 flagged names', notIncluded: 'Congressional trades, short interest, investment advice' })
       + keyCta({ compact: true })
       + '<p>Company insiders (officers, directors and 10% owners) must report trades in their own company\'s stock to the SEC on Form 4 within 2 business days. Most entries are routine: stock awards, option exercises, shares withheld for tax. The ones traders watch are <strong>open-market purchases</strong> (code P), when an insider spends their own money on the stock. <code>insider_trades</code> reads the filings and hands your agent clean JSON.</p>'
       + '<p>Everything below was run against the live service on ' + CAPTURED + '. Outputs are real and trimmed.</p>'
       + '<h2>What one scan costs</h2><table><thead><tr><th>Step</th><th>Tool</th><th>Credits</th><th>USD</th></tr></thead><tbody>'
-      + '<tr><td>Newest Form 4 filings with an insider purchase</td><td><code>insider_trades</code></td><td>' + PRICES.insiderTrades.credits + '</td><td>$' + creditsToUsd(PRICES.insiderTrades.credits) + '</td></tr>'
-      + '<tr><td>Price for up to 5 flagged tickers</td><td><code>stock_quote</code></td><td>' + PRICES.stockQuote.credits + '</td><td>$' + creditsToUsd(PRICES.stockQuote.credits) + '</td></tr>'
-      + '<tr><td>Next earnings window for up to 5 tickers</td><td><code>earnings_calendar</code></td><td>' + PRICES.earningsCalendar.credits + '</td><td>$' + creditsToUsd(PRICES.earningsCalendar.credits) + '</td></tr>'
-      + '<tr><td><strong>One scan</strong></td><td></td><td><strong>' + perRun + '</strong></td><td><strong>$' + creditsToUsd(perRun) + '</strong></td></tr></tbody></table>'
-      + '<p>Eight scans a day costs about $' + creditsToUsd(perRun * 8) + '. The $5 starter balance covers about ' + Math.floor(5000 / perRun) + ' scans.</p>'
+      + '<tr><td>Newest Form 4 filings with an insider purchase</td><td><code>insider_trades</code></td><td>' + PRICES.insiderTrades.credits + '</td><td>$' + formatUsd(PRICES.insiderTrades.credits) + '</td></tr>'
+      + '<tr><td>Price for up to 5 flagged tickers</td><td><code>stock_quote</code></td><td>' + PRICES.stockQuote.credits + '</td><td>$' + formatUsd(PRICES.stockQuote.credits) + '</td></tr>'
+      + '<tr><td>Next earnings window for up to 5 tickers</td><td><code>earnings_calendar</code></td><td>' + PRICES.earningsCalendar.credits + '</td><td>$' + formatUsd(PRICES.earningsCalendar.credits) + '</td></tr>'
+      + '<tr><td><strong>One scan</strong></td><td></td><td><strong>' + perRun + '</strong></td><td><strong>$' + formatUsd(perRun) + '</strong></td></tr></tbody></table>'
+      + '<p>Eight scans a day costs about $' + formatUsd(perRun * 8) + '. The $5 starter balance covers about ' + Math.floor(5000 / perRun) + ' scans.</p>'
       + '<h2>1. Market-wide insider buying</h2><pre class="snippet">curl -s -G "' + ORIGIN + '/v1/sec/insider-trades" \\\n  -d buys_only=true -d limit=5 \\\n  -H "Authorization: Bearer zt_live_YOUR_KEY"</pre>'
       + '<p>It scans the newest Form 4 filings on EDGAR and keeps the ones with an open-market purchase. A real answer (trimmed):</p><pre class="snippet">' + J(buy) + '</pre>'
       + '<p>Read it like this: the CEO bought shares in the open market, worth about $1.7 million across 6 trades. <code>rule_10b5_1_plan: true</code> means the trades were scheduled in advance under a trading plan, which many traders weigh less than a discretionary buy.</p>'
@@ -1076,7 +1082,7 @@ export const HOW_TO_PATHS = HOW_TOS.map((page) => page.path);
 
 function renderHowTo(page) {
   const credits = PRICES[page.priceKey].credits;
-  const price = credits + ' credits ($' + creditsToUsd(credits) + ') per successful call. 1 credit = $0.001. A new key starts with 5,000 free credits ($5).';
+  const price = credits + ' credits ($' + formatUsd(credits) + ') per successful call. 1 credit = $0.001. A new key starts with 5,000 free credits ($5).';
   const x402 = page.x402
     ? '<p>The same check is $0.02 USDC per call with no API key, over x402, at <code>' + ORIGIN + '/x402/token-verdict</code>. An unpaid request returns HTTP 402. If the verdict fails, the payment is not settled. The public <a href="' + TRACK_RECORD_PATH + '">track record</a> counts every logged grade after 24 hours and 7 days.</p>'
     : '';
@@ -1174,7 +1180,7 @@ function capabilityLines() {
 }
 
 function workflowLines() {
-  return WORKFLOWS.map((w) => '- ' + w.name + ': ' + w.steps.map(([t]) => t).join(' + ') + ' = ' + w.credits + ' credits ($' + creditsToUsd(w.credits) + ') per run, ' + w.cadence + '. ' + w.plain).join('\n');
+  return WORKFLOWS.map((w) => '- ' + w.name + ': ' + w.steps.map(([t]) => t).join(' + ') + ' = ' + w.credits + ' credits ($' + formatUsd(w.credits) + ') per run, ' + w.cadence + '. ' + w.plain).join('\n');
 }
 
 function llmsTxt() {

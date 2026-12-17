@@ -47,6 +47,13 @@ export const UPSTREAM_HOSTS = new Set([
   'arb1.arbitrum.io',
 ]);
 
+/** Hosts fetched outside the allowlist: card checkout, and DNS before a caller-named URL. */
+export const DIRECT_FETCH_HOSTS = ['api.stripe.com', 'cloudflare-dns.com'];
+
+export function workerFetchHosts() {
+  return [...UPSTREAM_HOSTS, ...DIRECT_FETCH_HOSTS].sort();
+}
+
 export async function fetchJson(url, fetchImpl, { headers = {}, timeoutMs = 12000, method = 'GET', body } = {}) {
   const host = new URL(url).hostname;
   if (!UPSTREAM_HOSTS.has(host)) {

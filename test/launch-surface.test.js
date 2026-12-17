@@ -75,7 +75,7 @@ test('watchlist MCP guide renders, is in sitemap and llms.txt', () => {
 });
 
 import { TOOL_CARDS, WORKFLOWS } from '../src/catalog.js';
-import { PRICES } from '../src/prices.js';
+import { formatUsd, PRICES } from '../src/prices.js';
 
 test('capabilities page lists every live tool with input, sample output and price', () => {
   const body = renderSite('/capabilities').body;
@@ -91,7 +91,7 @@ test('homepage workflow prices match the price list', () => {
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   for (const w of WORKFLOWS) {
     assert.ok(html.includes(w.name.replace(/'/g, '&#39;')) || html.includes(w.name), w.name);
-    assert.ok(html.includes('$' + (w.credits / 1000).toFixed(3) + '</strong> per run'), w.name + ' cost');
+    assert.ok(html.includes('$' + formatUsd(w.credits) + '</strong> per run'), w.name + ' cost');
   }
   assert.equal(PRICES.stockQuote.credits, 3);
   assert.match(html, /class="nav-cta" href="#connect">Get key/);
