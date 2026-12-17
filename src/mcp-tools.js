@@ -1,5 +1,6 @@
 import { creditsToUsd, PRICES } from './prices.js';
 import { DATA_TOOL_EXAMPLES, dataToolDefs } from './mcp-data-tools.js';
+import { PARTNER_EXAMPLES, partnerToolMcpDefs } from './partner-tools.js';
 
 /**
  * MCP tool definitions scored by Glama TDQS (https://tdqs.dev/spec):
@@ -637,6 +638,7 @@ const RAW_TOOLS = [
     },
   },
   ...dataToolDefs({ priceLabel, billed, authNote, balanceNote }),
+  ...partnerToolMcpDefs({ priceLabel, billed, authNote, balanceNote }),
   {
     name: 'wallet_balance',
     title: 'Read this key’s credit balance',
@@ -688,6 +690,7 @@ export const TOOL_EXAMPLES = {
   pdf_extract: { arguments: { url: 'https://www.sec.gov/files/formd.pdf', max_chars: 5000 }, note: 'Returns text split by page. Public PDFs up to 10 MB.' },
   property_lookup: { arguments: { address: '233 S Wacker Dr, Chicago, IL 60606' }, note: 'Returns the verified address, FEMA flood zone and census-tract neighborhood figures. Not owner or sale data.' },
   ...DATA_TOOL_EXAMPLES,
+  ...PARTNER_EXAMPLES,
   wallet_balance: { arguments: {}, note: 'Free. Returns the credit balance for the key on this connection.' },
 };
 

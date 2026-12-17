@@ -1,3 +1,4 @@
+import { partnerConfigFromEnv } from './partner-tools.js';
 import { VERSION } from './version.js';
 
 function intEnv(value, fallback, name) {
@@ -40,5 +41,6 @@ export function loadConfig(env = process.env) {
     parcelBaseUrl: env.PARCEL_PROVIDER_URL || '',
     parcelApiKey: env.PARCEL_PROVIDER_API_KEY || '',
     testMode: boolEnv(env.ZAPTOLL_TEST_MODE, false, 'ZAPTOLL_TEST_MODE'),
+    partner: partnerConfigFromEnv(env),
   };
 }

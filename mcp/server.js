@@ -10,6 +10,7 @@
 import readline from 'node:readline';
 import { MCP_TOOLS } from '../src/mcp-tools.js';
 import { DATA_TOOL_MAP } from '../src/data-tools.js';
+import { PARTNER_BY_NAME } from '../src/partner-tools.js';
 import { PRICES } from '../src/prices.js';
 import { VERSION } from '../src/version.js';
 
@@ -110,6 +111,10 @@ async function callTool(name, args = {}) {
     if (!args.address || typeof args.address !== 'string') return toolError('address is required, for example 1600 Pennsylvania Ave NW, Washington, DC 20500.');
     const params = new URLSearchParams({ address: args.address });
     return { content: [{ type: 'text', text: JSON.stringify(await callApi('/v1/property/lookup?' + params), null, 2) }], isError: false };
+  }
+  if (PARTNER_BY_NAME.has(name)) {
+    const price = PRICES[PARTNER_BY_NAME.get(name).priceKey];
+    return { content: [{ type: 'text', text: JSON.stringify(await callApi(price.path, { method: 'POST', body: args }), null, 2) }], isError: false };
   }
   if (DATA_TOOL_MAP.has(name)) {
     const params = new URLSearchParams();

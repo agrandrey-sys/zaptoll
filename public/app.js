@@ -256,7 +256,8 @@ async function mintKey() {
   const body = await api('/v1/keys', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ label: 'playground' }),
+    // Clickwrap: the key is created only from the button, which names the Terms.
+    body: JSON.stringify({ label: 'playground', accept_terms: true, acceptance_source: 'web_button', terms_version: $('generate-key').dataset.termsVersion }),
   });
   if (body.error) return body;
   rememberKey(body.api_key);
@@ -294,20 +295,15 @@ const keyReady = (async () => {
     await refreshWallet();
     return;
   }
-  $('status-line').textContent = 'Minting a free starter key in this browser…';
-  const body = await mintKey();
-  if (body.error) {
-    $('status-line').textContent = body.error.message || 'Could not mint a starter key. Use the button to try again.';
-    return;
-  }
-  $('status-line').textContent = 'Starter key is ready in this browser. Run a tool — no signup.';
-  await refreshUsage();
+  // No automatic key: a key is created only when the visitor presses
+  // "Create free key and accept Terms" (clickwrap).
+  $('status-line').textContent = 'Press "Create free key and accept Terms" to get a free key with $5 of use.';
 })();
 
 async function runTool(label, path, options) {
   await keyReady;
   if (!state.key) {
-    showResult(label, { error: { message: 'Generate an API key first.' } }, false);
+    showResult(label, { error: { message: 'Press "Create free key and accept Terms" first.' } }, false);
     return;
   }
   $('status-line').textContent = 'Calling…';
@@ -376,7 +372,7 @@ $('topup').addEventListener('click', async () => {
     const body = await api('/v1/billing/sandbox-topup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ amount_usd: 5 }),
+      body: JSON.stringify({ amount_usd: 5, terms_accepted: $('generate-key').dataset.termsVersion }),
     });
     if (body.balance_credits != null) setBalance(body.balance_credits);
     showResult('Sandbox top-up', body.error ? body : {
@@ -444,7 +440,7 @@ fetch('/v1/config').then((res) => res.json()).then((config) => {
     const pretty = Number.isFinite(amount)
       ? (amount.toFixed(3).endsWith('0') ? `$${amount.toFixed(2)}` : `$${amount.toFixed(3)}`)
       : `$${config.starter_usd}`;
-    $('generate-key').textContent = `Make a new key (${pretty} free)`;
+    $('generate-key').textContent = state.key ? `Make a new key and accept Terms (${pretty} free)` : `Create free key and accept Terms (${pretty} free)`;
   }
   $('sandbox-banner').hidden = !config.sandbox_topup;
   $('topup').hidden = !config.sandbox_topup;

@@ -2,6 +2,7 @@ import { CREDIT_VALUE_USD, creditsToUsd, PRICES, pricingDocument } from './price
 import { VERSION } from './version.js';
 import { DATA_TOOLS } from './data-tools.js';
 import { dataToolDefs } from './mcp-data-tools.js';
+import { PARTNER_TOOLS } from './partner-tools.js';
 
 function dataToolPaths() {
   const defs = new Map(dataToolDefs({ priceLabel: (c) => c + ' credits', billed: {}, authNote: '', balanceNote: '' }).map((d) => [d.name, d]));
@@ -17,6 +18,30 @@ function dataToolPaths() {
         security: [{ bearer: [] }],
         parameters: Object.entries(def.inputSchema.properties).map(([name, schema]) => ({ name, in: 'query', required: required.has(name), schema: { type: schema.type, examples: schema.examples }, description: schema.description })),
         responses: { '200': { description: 'Result, credits charged, and remaining balance' }, '400': { description: 'Invalid input (not charged)' }, '402': { description: 'Insufficient credits' }, '404': { description: 'No match or no coverage (not charged)' }, '502': { description: 'Upstream failed (refunded)' } },
+      },
+    };
+  }
+  return out;
+}
+
+function partnerPaths() {
+  const out = {};
+  for (const tool of PARTNER_TOOLS) {
+    const price = PRICES[tool.priceKey];
+    out[price.path] = {
+      post: {
+        summary: tool.title,
+        description: `${price.credits} credits ($${creditsToUsd(price.credits)}). ZAPTOLL_PARTNER_MODE=test signs mode test and is refused on zaptoll.com and api.zaptoll.com. ZAPTOLL_PARTNER_MODE=live alone does not enable charging: live mode is locked in code until partner terms are approved (403 partner_live_not_released, not charged). Slipcheck stays off in live mode unless SLIPCHECK_LIVE=true. ${price.summary} A non-200 from the partner is refunded.`,
+        security: [{ bearer: [] }],
+        responses: {
+          '200': { description: 'Partner accepted the signed test receipt. Credits stay charged.' },
+          '400': { description: 'Invalid input (not charged)' },
+          '402': { description: 'Insufficient credits (not charged)' },
+          '403': { description: 'Test mode is off, or this is a production host (not charged)' },
+          '501': { description: 'Shared secret or partner URL is not set (not charged)' },
+          '502': { description: 'Partner returned a non-200 or could not be reached (refunded)' },
+          '504': { description: 'Partner timed out (refunded)' },
+        },
       },
     };
   }
@@ -198,7 +223,7 @@ export function buildOpenAPI(starterCredits) {
         get: { summary: 'Deep health: 200 when D1 and Solana RPC work (503 otherwise); status degraded when DexScreener is rate limited. Cached 30 s.' },
       },
       '/v1/billing/stripe/checkout': {
-        post: { summary: 'Create a Stripe Checkout session', security: [{ bearer: [] }] },
+        post: { summary: 'Create a Stripe Checkout session', description: 'Body: { "amount_usd": 5, "terms_accepted": "2026-12-14" }. terms_accepted must equal the current Terms version (https://zaptoll.com/terms); missing gives 400 terms_not_accepted, an old version gives 409 terms_version_mismatch.', security: [{ bearer: [] }] },
       },
       '/v1/billing/stripe/webhook': {
         post: { summary: 'Stripe webhook. Verifies Stripe-Signature with STRIPE_WEBHOOK_SECRET.' },
@@ -206,13 +231,14 @@ export function buildOpenAPI(starterCredits) {
       '/v1/billing/usdc': {
         get: {
           summary: 'Solana USDC top-up instructions',
-          description: 'Returns the deposit address, USDC mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v, and the caller key id to put in an SPL Memo. Requires USDC_SOLANA_DEPOSIT_ADDRESS. 1,000 credits per $1.00, from $0.50 to $5,000.',
+          description: 'Returns the deposit address, USDC mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v, and the caller key id to put in an SPL Memo. Requires USDC_SOLANA_DEPOSIT_ADDRESS. 1,000 credits per $1.00, from $0.50 to $5,000. Optional ?terms_accepted=<Terms version> records explicit acceptance; without it, requesting the address and depositing means you accept the Terms (notice returned).',
           security: [{ bearer: [] }],
         },
       },
       '/v1/billing/usdc/webhook': {
         post: { summary: 'USDC deposit webhook. Verifies X-Zaptoll-Signature with USDC_WEBHOOK_SECRET. The same solana:<signature> id the built-in watcher uses, so a replay does not double-credit.' },
       },
+      ...partnerPaths(),
     },
     'x-zaptoll-credit-value-usd': CREDIT_VALUE_USD,
   };

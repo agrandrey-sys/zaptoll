@@ -2,6 +2,7 @@ import { faviconIco, iconPng, iconSvg } from './brand-icon.js';
 import { MCP_TOOLS, TOOL_EXAMPLES } from './mcp-tools.js';
 import { buildOpenAPI } from './openapi.js';
 import { creditsToUsd, PRICES } from './prices.js';
+import { PARTNER_TOOLS } from './partner-tools.js';
 import { VERSION } from './version.js';
 import { SAMPLES } from './samples.js';
 import { CHECKED_ON, COMPARE, MEASURED_ON, TOOL_CARDS, WORKFLOWS, cardCredits, priceText } from './catalog.js';
@@ -196,6 +197,7 @@ function pagePricing(starterCredits) {
     ['pdf_extract', 'POST /v1/pdf/extract', PRICES.pdfExtract.credits, 'Public PDF (up to 10 MB) to Markdown text, by page.'],
     ['property_lookup', 'GET /v1/property/lookup', PRICES.propertyLookup.credits, 'US address check: geocode, county and tract, FEMA flood zone, neighborhood home value, rent, and income.'],
     ...NEW_TOOL_CARDS.map((card) => [card.tool, PRICES[card.priceKey].method + ' ' + PRICES[card.priceKey].path, PRICES[card.priceKey].credits, PRICES[card.priceKey].summary]),
+    ...PARTNER_TOOLS.map((tool) => [tool.name, PRICES[tool.priceKey].method + ' ' + PRICES[tool.priceKey].path, PRICES[tool.priceKey].credits, PRICES[tool.priceKey].summary]),
     ['wallet_balance', 'GET /v1/wallet', 0, 'Credit balance. Free.'],
   ];
   const bodyRows = rows.map(([tool, path, credits, summary]) => `<tr><td><code>${esc(tool)}</code></td><td><code>${esc(path)}</code></td><td>${credits}</td><td>$${creditsToUsd(credits)}</td><td>${esc(summary)}</td></tr>`).join('');

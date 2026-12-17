@@ -120,9 +120,9 @@ test('site surfaces show every tool and the right tool count', async () => {
   const { buildOpenAPI } = await import('../src/openapi.js');
   const { PRICES } = await import('../src/prices.js');
   const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<li><strong>26<\/strong> live tools<\/li>/);
-  assert.match(html, /Twenty-six tools, one key/);
-  assert.equal(MCP_TOOLS.length, 26);
+  assert.match(html, /<li><strong>30<\/strong> tools<\/li>/);
+  assert.match(html, /Thirty tools, one key/);
+  assert.equal(MCP_TOOLS.length, 30);
   for (const tool of MCP_TOOLS) assert.ok(html.includes('/capabilities#' + tool.name), 'tile ' + tool.name);
   const pricing = renderSite('/pricing').body;
   const spec = buildOpenAPI(5000);
@@ -132,7 +132,7 @@ test('site surfaces show every tool and the right tool count', async () => {
     assert.ok(spec.paths[price.path], 'openapi ' + price.path);
   }
   const card = JSON.parse(renderSite('/.well-known/mcp/server-card.json').body);
-  assert.equal(card.tools.length, 26);
+  assert.equal(card.tools.length, 30);
   assert.match(card.description, /insurance estimates/);
   const docs = renderSite('/docs').body;
   for (const tool of MCP_TOOLS) assert.ok(docs.includes(tool.name), 'docs ' + tool.name);
