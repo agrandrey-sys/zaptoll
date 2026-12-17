@@ -12,9 +12,9 @@ const NEW_TOOL_CARDS = TOOL_CARDS.filter((card) => DATA_TOOL_MAP.has(card.tool))
 
 const ORIGIN = 'https://zaptoll.com';
 const SUPPORT = 'support@zaptoll.com';
-const OPERATOR = 'Selective Ventures LLC';
-// Contracting party named in the Terms and Privacy pages only. The footer, pricing and llms.txt still use OPERATOR until the owner change is approved.
-const CONTRACTING_PARTY = 'Northwest Enterprises Inc, a California corporation';
+// Operator and contracting party on every page (footer, pricing, llms.txt, Terms, Privacy).
+const OPERATOR = 'Northwest Enterprises Inc, a California corporation';
+const CONTRACTING_PARTY = OPERATOR;
 const CONTRACTING_PARTY_SHORT = 'Northwest Enterprises Inc';
 
 function esc(value) {
