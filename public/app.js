@@ -11,13 +11,16 @@ const $ = (id) => document.getElementById(id);
 function money(credits) {
   const sign = credits < 0 ? '-' : '';
   const abs = Math.abs(Number(credits) || 0);
-  return `${sign}$${(abs / 1000).toFixed(3)}`;
+  const whole = Math.floor(abs / 1000);
+  const frac = abs % 1000;
+  if (frac === 0) return `${sign}$${whole}`;
+  return `${sign}$${whole}.${String(frac).padStart(3, '0').replace(/0+$/, '')}`;
 }
 
 function setBalance(credits) {
   const n = Number(credits);
   if (!Number.isFinite(n)) return;
-  $('balance-pill').textContent = `Your balance: $${(n / 1000).toFixed(2)}`;
+  $('balance-pill').textContent = `Your balance: ${money(n)}`;
   $('balance-credits').textContent = n.toLocaleString();
   $('balance-usd').textContent = money(n);
   const pct = Math.max(0, Math.min(100, (n / state.starter) * 100));
@@ -442,7 +445,7 @@ fetch('/v1/config').then((res) => res.json()).then((config) => {
     state.starter = config.starter_credits;
     const amount = Number(config.starter_usd);
     const pretty = Number.isFinite(amount)
-      ? (amount.toFixed(3).endsWith('0') ? `$${amount.toFixed(2)}` : `$${amount.toFixed(3)}`)
+      ? money(Math.round(amount * 1000))
       : `$${config.starter_usd}`;
     $('generate-key').textContent = `Make a new key (${pretty} free)`;
   }

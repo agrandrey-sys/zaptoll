@@ -1,4 +1,4 @@
-import { creditsToUsd, PRICES } from './prices.js';
+import { formatUsd, PRICES } from './prices.js';
 import { SAMPLES } from './samples.js';
 
 /**
@@ -330,7 +330,7 @@ export function cardCredits(card) {
 }
 
 export function priceText(credits) {
-  return credits === 0 ? 'free' : credits + ' credits ($' + creditsToUsd(credits) + ')';
+  return credits === 0 ? 'free' : credits + ' credits ($' + formatUsd(credits) + ')';
 }
 
 const c = (key) => PRICES[key].credits;

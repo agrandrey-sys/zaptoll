@@ -90,6 +90,16 @@ export function creditsToUsd(credits) {
   return `${sign}${whole}.${frac}`;
 }
 
+/** Human price: $5, $0.02, $0.025, $0.003. Drops trailing zeros. The API field stays creditsToUsd. */
+export function formatUsd(credits) {
+  const sign = credits < 0 ? '-' : '';
+  const abs = Math.abs(Number(credits) || 0);
+  const whole = Math.floor(abs / 1000);
+  const frac = abs % 1000;
+  if (frac === 0) return `${sign}${whole}`;
+  return `${sign}${whole}.${String(frac).padStart(3, '0').replace(/0+$/, '')}`;
+}
+
 export function usdToCredits(amount) {
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) {
     throw new HttpError(400, 'invalid_amount', 'amount_usd must be a positive number.');
