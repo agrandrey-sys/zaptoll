@@ -347,6 +347,10 @@ export function createEdgeBilling(db) {
             requestId,
             JSON.stringify({ provider, payment_id: paymentId, credits_added: credits }),
           ),
+          ...(provider === 'usdc' ? [db.prepare(`
+            INSERT OR IGNORE INTO terms_acceptances (id, created_at, terms_version, subject_type, subject_id, method, request_id)
+            VALUES (?, ?, ?, 'key', ?, 'usdc_deposit', ?)
+          `).bind(newEdgeId('tos'), now, TERMS_VERSION, keyId, requestId || null)] : []),
         ]);
       } catch (err) {
         if (isUnique(err)) {

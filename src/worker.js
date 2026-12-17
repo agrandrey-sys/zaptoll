@@ -10,7 +10,7 @@ import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArg
 import { parsePropertyArgs, propertyLookup } from './property.js';
 import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
 import { handleX402, X402_PATH } from './x402.js';
-import { ACCEPTANCE_NOTICE, readKeyAcceptance, termsHeaders, termsInfo } from './terms.js';
+import { ACCEPTANCE_NOTICE, optionalAcceptance, readKeyAcceptance, requireExplicitAcceptance, termsHeaders, termsInfo } from './terms.js';
 import { checkVerdictOutcomes } from './token-verdict.js';
 import { deepHealth, usageMetrics } from './metrics.js';
 import { claimDemoTry, demoLimits, demoStatus, parseDemoRequest, runDemoTool } from './demo.js';
@@ -20,7 +20,8 @@ import { PARTNER_BY_NAME, PARTNER_BY_PATH, openPartnerCall, parsePartnerInput, p
 import { createProviders } from './providers.js';
 import { DEFAULT_SOLANA_RPC_URL, pollSolanaUsdcDeposits, usdcTopupPayload } from './solana-usdc.js';
 import { MCP_TOOLS } from './mcp-tools.js';
-import { AGENT_INSTRUCTIONS, renderSite } from './site.js';
+import { AGENT_INSTRUCTIONS, renderSite, renderTrackRecordPage } from './site.js';
+import { cachedVerdictTrackRecord, TRACK_RECORD_JSON, TRACK_RECORD_PATH } from './track-record.js';
 import { createCheckoutSession } from './stripe.js';
 import { VERSION } from './version.js';
 
@@ -88,6 +89,8 @@ function configFromEnv(env) {
     x402Solana: String(env.X402_SOLANA || 'auto').trim(),
     x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
+    cdpApiKeyId: String(env.CDP_API_KEY_ID || '').trim(),
+    cdpApiKeySecret: String(env.CDP_API_KEY_SECRET || '').trim(),
     requireTermsAcceptance: ['1', 'true', 'yes', 'on'].includes(String(env.ZAPTOLL_REQUIRE_TERMS_ACCEPTANCE || '').toLowerCase()),
     metricsTokenSha256: String(env.METRICS_TOKEN_SHA256 || '').trim().toLowerCase(),
     partner: partnerConfigFromEnv(env),
@@ -766,6 +769,18 @@ export async function handleRequest(request, env = {}, deps = {}) {
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_PATH) {
       return await handleX402(request, url, { config, env, fetchImpl, requestId });
     }
+    if (request.method === 'GET' && url.pathname === TRACK_RECORD_JSON) {
+      const record = await cachedVerdictTrackRecord(env.DB);
+      return jsonResponse(record, record.available ? 200 : 503, { 'cache-control': 'public, max-age=300', 'x-request-id': requestId });
+    }
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === TRACK_RECORD_PATH) {
+      const record = await cachedVerdictTrackRecord(env.DB);
+      const page = renderTrackRecordPage(record);
+      return new Response(request.method === 'HEAD' ? null : page.body, {
+        status: 200,
+        headers: { 'content-type': page.contentType, 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff', ...CORS },
+      });
+    }
     if (request.method === 'GET' && url.pathname === '/v1/demo/status') {
       const ip = request.headers.get('cf-connecting-ip') || 'unknown';
       return jsonResponse(await demoStatus(env.DB, ip, env), 200);
@@ -846,7 +861,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!config.usdcSolanaAddress) {
         throw new HttpError(501, 'usdc_not_configured', 'Set USDC_SOLANA_DEPOSIT_ADDRESS to accept Solana USDC top-ups.');
       }
-      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'usdc_instructions', requestId });
+      const usdcAcceptance = optionalAcceptance(url.searchParams.get('terms_accepted'));
+      if (usdcAcceptance.error) throw new HttpError(usdcAcceptance.error.status, usdcAcceptance.error.code, usdcAcceptance.error.message, termsInfo());
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: usdcAcceptance.kind === 'explicit' ? 'usdc_instructions_explicit' : 'usdc_instructions', requestId });
       return jsonResponse({
         ...usdcTopupPayload({ depositAddress: config.usdcSolanaAddress, keyId: key.id }),
         terms: termsInfo(),
@@ -878,7 +895,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
       }
       const credits = usdToCredits(body?.amount_usd);
       if (credits > 100_000) throw new HttpError(400, 'invalid_amount', 'Sandbox top-ups are capped at $100 per call.');
-      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'sandbox_topup', requestId });
+      const sandboxAcceptance = optionalAcceptance(body?.terms_accepted);
+      if (sandboxAcceptance.error) throw new HttpError(sandboxAcceptance.error.status, sandboxAcceptance.error.code, sandboxAcceptance.error.message, termsInfo());
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: sandboxAcceptance.kind === 'explicit' ? 'sandbox_topup_explicit' : 'sandbox_topup', requestId });
       const granted = await billing.grant({
         keyId: key.id,
         provider: 'sandbox',
@@ -905,6 +924,8 @@ export async function handleRequest(request, env = {}, deps = {}) {
       if (!config.stripeSecretKey) {
         throw new HttpError(501, 'stripe_not_configured', 'Set STRIPE_SECRET_KEY to enable card checkout.');
       }
+      const termsError = requireExplicitAcceptance(body?.terms_accepted);
+      if (termsError) throw new HttpError(termsError.status, termsError.code, termsError.message, termsInfo());
       const credits = usdToCredits(body?.amount_usd);
       const cents = wholeCents(body.amount_usd);
       if (cents < 50 || cents > 50_000) throw new HttpError(400, 'invalid_amount', 'Card checkout must be between $0.50 and $500.');
@@ -918,7 +939,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
         cancelUrl: body?.cancel_url || `${origin}/?billing=cancel`,
         fetchImpl,
       });
-      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'stripe_checkout', requestId });
+      await billing.recordTermsAcceptance({ subjectType: 'key', subjectId: key.id, method: 'stripe_checkout_explicit', requestId });
       return jsonResponse({ object: 'checkout', provider: 'stripe', id: session.id, url: session.url, credits, amount_usd: creditsToUsd(credits), terms: termsInfo() }, 200);
     }
     if (request.method === 'POST' && url.pathname === '/v1/web/read') {

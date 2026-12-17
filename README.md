@@ -1,6 +1,6 @@
 # ZapToll
 
-**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 live pay-per-call data tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web, plus 4 test-mode partner tools (Fieldpanel panels and Slipcheck).** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card. The partner tools do not run on zaptoll.com.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -46,10 +46,6 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
 | `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
 | `token_verdict` | 20 credits ($0.02) | Pre-trade risk grade A to F for a Solana or EVM token or wallet, with plain reasons and a list of checks that could not run. A risk signal, not financial advice or a guarantee |
-| `customer_panel_test_120` | 5,000 credits ($5) | Synthetic customer panel of 120 personas. Test mode signs mode test. Live mode signs mode live. Charged only on HTTP 200 |
-| `customer_panel_test_360` | 12,000 credits ($12) | Synthetic customer panel of 360 personas. Same receipt rule |
-| `customer_panel_test_960` | 25,000 credits ($25) | Synthetic customer panel of 960 personas. Same receipt rule |
-| `slipcheck` | 30 credits ($0.03) | One receipt image check (image_base64, max 8 MB). Off in live mode unless SLIPCHECK_LIVE=true |
 | `wallet_balance` | free | Read the credit balance of your key |
 
 All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, FHFA, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
@@ -145,12 +141,12 @@ curl -i "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8V
 # An x402 client signs the USDC payment and retries with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1).
 ```
 
-The payment is verified and settled through the PayAI facilitator. If the verdict fails, the payment is not settled.
+When `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` are set, the payment is verified and settled through the Coinbase CDP facilitator (`https://api.cdp.coinbase.com/platform/v2/x402`), and the 402 response includes Bazaar discovery metadata so the endpoint can be listed. If those secrets are missing, or the secret cannot sign a CDP request, settlement stays on the PayAI facilitator and the 402 body is unchanged. If the verdict fails, the payment is not settled.
 token_verdict is a risk signal only: not financial advice, not a recommendation and not a guarantee.
 
 ## Topping up
 
-- **Card:** `POST /v1/billing/stripe/checkout` returns a Stripe Checkout link ($0.50 to $500).
+- **Card:** `POST /v1/billing/stripe/checkout` with `{"amount_usd": 5, "terms_accepted": "2026-12-14"}` returns a Stripe Checkout link ($0.50 to $500). `terms_accepted` must be the current [Terms](https://zaptoll.com/terms) version.
 - **USDC on Solana:** `GET /v1/billing/usdc` returns the deposit address and a memo to include. Credits land within about a minute.
 
 ## License
@@ -264,9 +260,7 @@ Tools: `web_read`, `web_search`, `stock_quote`, `market_pulse`, `records_entity`
 
 ## Environment
 
-Fieldpanel and Slipcheck (1.6.0): `ZAPTOLL_PARTNER_MODE=test` signs `mode:"test"` and is refused on zaptoll.com, www.zaptoll.com, api.zaptoll.com, and the zaptoll.ai hosts. `ZAPTOLL_PARTNER_MODE=live` signs `mode:"live"` and is allowed on those hosts. Set secret `ZAPTOLL_SHARED_SECRET` (same name on the Fieldpanel Worker; never commit a value) and `FIELDPANEL_ORIGIN` (ZapToll calls `{origin}/v1/tests`). `SLIPCHECK_URL` (ZapToll calls `{url}/v1/check`) is for test mode. Slipcheck stays off in live mode unless `SLIPCHECK_LIVE=true`. A missing secret or origin in live mode returns 403 on the partner tools and leaves every other tool alone. Test mode still returns 501 when the secret or origin is missing. Sandbox top-up is unchanged (`ZAPTOLL_ENV=production` keeps it off). Do not put the secret in `wrangler.jsonc` or in git. Production steps are in DEPLOY.md. The committed Worker config does not turn live mode on. Live mode is also locked in code (PARTNER_LIVE_RELEASE in src/partner-tools.js, committed as not approved) until partner terms are approved, so ZAPTOLL_PARTNER_MODE=live alone returns 403 partner_live_not_released and charges nothing.
-
-token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_PAY_TO_BASE` (optional 0x address that receives Base USDC; turns on the Base option), `X402_SOLANA` (`auto` by default: offer Solana only once the payTo USDC token account exists; `on`/`off` force it), `X402_FACILITATOR_URL` (default PayAI), `X402_ENABLED` (default on), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
+token_verdict and x402 (1.5.0): `SOLANA_RPC_URL` (secret, Solana RPC used for verdicts and the USDC watcher), `X402_PAY_TO` (optional, defaults to `USDC_SOLANA_DEPOSIT_ADDRESS`), `X402_PAY_TO_BASE` (optional 0x address that receives Base USDC; turns on the Base option), `X402_SOLANA` (`auto` by default: offer Solana only once the payTo USDC token account exists; `on`/`off` force it), `X402_FACILITATOR_URL` (PayAI URL, used only when CDP keys are absent; default `https://facilitator.payai.network`), `X402_ENABLED` (default on), `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` (optional secrets; when both are set and the secret can sign, x402 verify/settle use the Coinbase CDP facilitator and the 402 advertises Bazaar discovery metadata; when they are absent, PayAI is unchanged), `METRICS_TOKEN_SHA256` (secret, SHA-256 of the admin token for `GET /v1/admin/metrics`), and optional `EVM_RPC_ETHEREUM`, `EVM_RPC_BASE`, `EVM_RPC_BSC`, `EVM_RPC_ARBITRUM`, `EVM_RPC_POLYGON` (secrets: private Alchemy RPC URLs tried before the free public RPCs). Sandbox top-ups are off unless `ZAPTOLL_SANDBOX_TOPUP=1` and never on when `ZAPTOLL_ENV=production`.
 
 Copy `.env.example`. The process reads the environment directly. There is no dotenv loader.
 

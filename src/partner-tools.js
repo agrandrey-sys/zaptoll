@@ -1,5 +1,6 @@
 import { HttpError } from './errors.js';
 import { PRICES } from './prices.js';
+import { PARTNER_LIVE_RELEASE } from './partner-gate.js';
 
 /**
  * Fieldpanel and Slipcheck partner calls.
@@ -198,10 +199,8 @@ export const PARTNER_BY_PATH = new Map(PARTNER_TOOLS.map((tool) => [PRICES[tool.
  *
  * Status on 2026-12-16: partner terms do not exist yet. Keep approved: false.
  */
-export const PARTNER_LIVE_RELEASE = Object.freeze({
-  approved: false,
-  termsVersion: null,
-});
+// The one committed release flag lives in src/partner-gate.js (shared with main).
+export { PARTNER_LIVE_RELEASE };
 
 function truthy(value) {
   return ['1', 'true', 'yes', 'on'].includes(String(value || '').trim().toLowerCase());

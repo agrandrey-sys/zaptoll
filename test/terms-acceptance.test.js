@@ -21,12 +21,12 @@ function env(db, extra = {}) {
   };
 }
 
-async function req(db, pathname, { method = 'GET', body, headers = {}, extra = {} } = {}) {
+async function req(db, pathname, { method = 'GET', body, headers = {}, extra = {}, fetchImpl = async () => new Response('down', { status: 503 }) } = {}) {
   const res = await handleRequest(new Request('https://zaptoll.com' + pathname, {
     method,
     headers: { 'cf-connecting-ip': '203.0.113.9', ...(body ? { 'content-type': 'application/json' } : {}), ...headers },
     body: body == null ? undefined : JSON.stringify(body),
-  }), env(db, extra), { fetchImpl: async () => new Response('down', { status: 503 }) });
+  }), env(db, extra), { fetchImpl });
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch { json = null; }
@@ -51,7 +51,7 @@ test('TERMS_VERSION matches the Terms page date and the homepage button', () => 
 
 test('clickwrap key creation records the terms version, time, and method', async () => {
   const db = createMemoryD1();
-  const clicked = await req(db, '/v1/keys', { method: 'POST', body: { label: 'playground', accept_terms: true, terms_version: TERMS_VERSION } });
+  const clicked = await req(db, '/v1/keys', { method: 'POST', body: { label: 'playground', accept_terms: true, acceptance_source: 'web_button', terms_version: TERMS_VERSION } });
   assert.equal(clicked.status, 201);
   assert.equal(clicked.json.terms_version, TERMS_VERSION);
   assert.equal(clicked.json.terms_acceptance_method, 'clickwrap');
@@ -60,6 +60,10 @@ test('clickwrap key creation records the terms version, time, and method', async
   assert.match(clicked.res.headers.get('link'), /rel="terms-of-service"/);
   assert.equal(clicked.res.headers.get('x-terms-version'), TERMS_VERSION);
   assert.deepEqual(await acceptances(db, clicked.json.key_id), [{ terms_version: TERMS_VERSION, method: 'clickwrap', subject_type: 'key' }]);
+
+  const api = await req(db, '/v1/keys', { method: 'POST', body: { terms_accepted: TERMS_VERSION } });
+  assert.equal(api.status, 201);
+  assert.equal(api.json.terms_acceptance_method, 'explicit_api');
 
   const agent = await req(db, '/v1/keys', { method: 'POST' });
   assert.equal(agent.status, 201);
@@ -97,8 +101,12 @@ test('top-ups record acceptance once per method and return the terms', async () 
     assert.equal(top.status, 200);
     assert.equal(top.json.terms.terms_version, TERMS_VERSION);
   }
+  const clicked = await req(db, '/v1/billing/sandbox-topup', { method: 'POST', body: { amount_usd: 1, terms_accepted: TERMS_VERSION }, headers: auth });
+  assert.equal(clicked.status, 200);
+  const stale = await req(db, '/v1/billing/sandbox-topup', { method: 'POST', body: { amount_usd: 1, terms_accepted: '2020-01-01' }, headers: auth });
+  assert.equal(stale.status, 409);
   const rows = await acceptances(db, key.json.key_id);
-  assert.deepEqual(rows.map((r) => r.method), ['clickwrap', 'sandbox_topup']);
+  assert.deepEqual(rows.map((r) => r.method), ['explicit_api', 'sandbox_topup', 'sandbox_topup_explicit']);
 });
 
 test('every 402 carries the terms link and version', async () => {
@@ -123,4 +131,58 @@ test('MCP initialize and tools/list carry the terms and the accept-by-use notice
   const list = await call('tools/list');
   assert.equal(list.result._meta['com.zaptoll/terms'].terms_url, TERMS_URL);
   assert.ok(list.result.tools.every((t) => t._meta['com.zaptoll/terms'].terms_version === TERMS_VERSION));
+});
+
+const stripeFetch = async (url) => {
+  if (String(url).includes('api.stripe.com')) return new Response(JSON.stringify({ id: 'cs_test_1', url: 'https://checkout.stripe.test/c/cs_test_1' }), { status: 200, headers: { 'content-type': 'application/json' } });
+  return new Response('down', { status: 503 });
+};
+
+test('card checkout requires terms_accepted with the current version and records explicit acceptance', async () => {
+  const db = createMemoryD1();
+  const extra = { STRIPE_SECRET_KEY: 'sk_test_123' };
+  const key = await req(db, '/v1/keys', { method: 'POST', extra });
+  const auth = { authorization: 'Bearer ' + key.json.api_key };
+  const missing = await req(db, '/v1/billing/stripe/checkout', { method: 'POST', body: { amount_usd: 5 }, headers: auth, extra, fetchImpl: stripeFetch });
+  assert.equal(missing.status, 400);
+  assert.equal(missing.json.error.code, 'terms_not_accepted');
+  assert.equal(missing.json.error.terms_url, TERMS_URL);
+  assert.match(missing.json.error.message, /terms_accepted/);
+  const stale = await req(db, '/v1/billing/stripe/checkout', { method: 'POST', body: { amount_usd: 5, terms_accepted: '2020-01-01' }, headers: auth, extra, fetchImpl: stripeFetch });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.json.error.terms_url, TERMS_URL);
+  const ok = await req(db, '/v1/billing/stripe/checkout', { method: 'POST', body: { amount_usd: 5, terms_accepted: TERMS_VERSION }, headers: auth, extra, fetchImpl: stripeFetch });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.url, 'https://checkout.stripe.test/c/cs_test_1');
+  const rows = await acceptances(db, key.json.key_id);
+  assert.deepEqual(rows.map((r) => r.method), ['api_key_create', 'stripe_checkout_explicit']);
+});
+
+test('USDC deposit instructions stay accept-by-use for agents, with an optional explicit flag', async () => {
+  const db = createMemoryD1();
+  const extra = { USDC_SOLANA_DEPOSIT_ADDRESS: 'So1anaDeposit1111111111111111111111111111111' };
+  const key = await req(db, '/v1/keys', { method: 'POST', extra });
+  const auth = { authorization: 'Bearer ' + key.json.api_key };
+  const plain = await req(db, '/v1/billing/usdc', { headers: auth, extra });
+  assert.equal(plain.status, 200, JSON.stringify(plain.json));
+  assert.match(plain.json.terms.acceptance, /accept the ZapToll Terms/);
+  const explicit = await req(db, '/v1/billing/usdc?terms_accepted=' + TERMS_VERSION, { headers: auth, extra });
+  assert.equal(explicit.status, 200);
+  const stale = await req(db, '/v1/billing/usdc?terms_accepted=2020-01-01', { headers: auth, extra });
+  assert.equal(stale.status, 409);
+  const rows = await acceptances(db, key.json.key_id);
+  assert.deepEqual(rows.map((r) => r.method), ['api_key_create', 'usdc_instructions', 'usdc_instructions_explicit']);
+});
+
+test('an on-chain USDC deposit records accept-by-use acceptance with the credit', async () => {
+  const { createEdgeBilling } = await import('../src/edge-billing.js');
+  const db = createMemoryD1();
+  const key = await req(db, '/v1/keys', { method: 'POST' });
+  const billing = createEdgeBilling(db);
+  const granted = await billing.grant({ keyId: key.json.key_id, provider: 'usdc', externalId: 'solana:sig1', credits: 1000, amountUsdCents: 100, endpoint: '/v1/billing/usdc', requestId: 'cron_1' });
+  assert.equal(granted.balance_credits, key.json.balance_credits + 1000);
+  const again = await billing.grant({ keyId: key.json.key_id, provider: 'usdc', externalId: 'solana:sig1', credits: 1000, amountUsdCents: 100, endpoint: '/v1/billing/usdc', requestId: 'cron_2' });
+  assert.equal(again.duplicate, true);
+  const rows = await acceptances(db, key.json.key_id);
+  assert.deepEqual(rows.map((r) => r.method), ['api_key_create', 'usdc_deposit']);
 });

@@ -210,7 +210,7 @@ export function buildOpenAPI(starterCredits) {
       '/x402/token-verdict': {
         get: {
           summary: 'token_verdict paid per request with x402 (no API key)',
-          description: 'Returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1 JSON body asking for $0.02 USDC on each ready network (Base and/or Solana, listed in accepts). Returns 503 x402_unavailable when no network is ready. Retry with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1). Verified and settled through the PayAI facilitator; if the verdict fails the payment is not settled. A risk signal, not financial advice.',
+          description: 'Returns HTTP 402 with a PAYMENT-REQUIRED header (x402 v2) and a v1 JSON body asking for $0.02 USDC on each ready network (Base and/or Solana, listed in accepts). Returns 503 x402_unavailable when no network is ready. Retry with PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1). Settled through the Coinbase CDP facilitator when CDP_API_KEY_ID and CDP_API_KEY_SECRET are set (the 402 then includes Bazaar discovery metadata). Otherwise settled through PayAI. If the verdict fails the payment is not settled. A risk signal, not financial advice.',
           parameters: [
             { name: 'address', in: 'query', required: true, schema: { type: 'string', examples: ['JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN'] }, description: 'Token mint or contract, or wallet address.' },
             { name: 'chain', in: 'query', schema: { type: 'string', enum: ['solana', 'ethereum', 'base', 'bsc', 'arbitrum', 'polygon'] }, description: 'Chain; defaults from the address format.' },
@@ -223,7 +223,7 @@ export function buildOpenAPI(starterCredits) {
         get: { summary: 'Deep health: 200 when D1 and Solana RPC work (503 otherwise); status degraded when DexScreener is rate limited. Cached 30 s.' },
       },
       '/v1/billing/stripe/checkout': {
-        post: { summary: 'Create a Stripe Checkout session', security: [{ bearer: [] }] },
+        post: { summary: 'Create a Stripe Checkout session', description: 'Body: { "amount_usd": 5, "terms_accepted": "2026-12-14" }. terms_accepted must equal the current Terms version (https://zaptoll.com/terms); missing gives 400 terms_not_accepted, an old version gives 409 terms_version_mismatch.', security: [{ bearer: [] }] },
       },
       '/v1/billing/stripe/webhook': {
         post: { summary: 'Stripe webhook. Verifies Stripe-Signature with STRIPE_WEBHOOK_SECRET.' },
@@ -231,7 +231,7 @@ export function buildOpenAPI(starterCredits) {
       '/v1/billing/usdc': {
         get: {
           summary: 'Solana USDC top-up instructions',
-          description: 'Returns the deposit address, USDC mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v, and the caller key id to put in an SPL Memo. Requires USDC_SOLANA_DEPOSIT_ADDRESS. 1,000 credits per $1.00, from $0.50 to $5,000.',
+          description: 'Returns the deposit address, USDC mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v, and the caller key id to put in an SPL Memo. Requires USDC_SOLANA_DEPOSIT_ADDRESS. 1,000 credits per $1.00, from $0.50 to $5,000. Optional ?terms_accepted=<Terms version> records explicit acceptance; without it, requesting the address and depositing means you accept the Terms (notice returned).',
           security: [{ bearer: [] }],
         },
       },

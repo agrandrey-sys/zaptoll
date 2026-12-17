@@ -257,7 +257,7 @@ async function mintKey() {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     // Clickwrap: the key is created only from the button, which names the Terms.
-    body: JSON.stringify({ label: 'playground', accept_terms: true, terms_version: $('generate-key').dataset.termsVersion }),
+    body: JSON.stringify({ label: 'playground', accept_terms: true, acceptance_source: 'web_button', terms_version: $('generate-key').dataset.termsVersion }),
   });
   if (body.error) return body;
   rememberKey(body.api_key);
@@ -372,7 +372,7 @@ $('topup').addEventListener('click', async () => {
     const body = await api('/v1/billing/sandbox-topup', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ amount_usd: 5 }),
+      body: JSON.stringify({ amount_usd: 5, terms_accepted: $('generate-key').dataset.termsVersion }),
     });
     if (body.balance_credits != null) setBalance(body.balance_credits);
     showResult('Sandbox top-up', body.error ? body : {

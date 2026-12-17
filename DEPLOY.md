@@ -25,6 +25,8 @@ npx wrangler deploy
 
 Migration `0003_demo.sql` adds the `demo_usage` counters table for the homepage live demo (`POST /v1/demo`). Apply it before deploying. The demo is off (and the homepage hides it) if the table is missing. Env vars: `DEMO_IP_DAILY` (default 5), `DEMO_GLOBAL_DAILY` (default 300), `DEMO_DISABLED=1` to switch it off.
 
+The public token-verdict track record (`/token-verdict-track-record` and `GET /v1/crypto/token-verdict/track-record`) reads the `verdicts` table from `migrations/0004_verdicts.sql`. It does not add a migration. If that table is missing, the page says the record could not be read and does not invent counts.
+
 Confirm:
 
 ```bash
@@ -51,6 +53,13 @@ npx wrangler secret put FINNHUB_API_KEY
 npx wrangler secret put USDC_SOLANA_DEPOSIT_ADDRESS
 # property_lookup neighborhood figures (free key: https://api.census.gov/data/key_signup.html)
 npx wrangler secret put CENSUS_API_KEY
+# Optional. Both are required together. When they are set, x402 verify/settle
+# use the Coinbase CDP facilitator and the 402 carries Bazaar discovery metadata.
+# When they are absent, x402 keeps settling through PayAI. Create the key at
+# https://portal.cdp.coinbase.com/ (API key, not a wallet secret). Ed25519 is the
+# current key type; a legacy P-256 PEM also works. Do not commit the values.
+npx wrangler secret put CDP_API_KEY_ID
+npx wrangler secret put CDP_API_KEY_SECRET
 ```
 
 `wrangler.jsonc` also declares the `BROWSER` (Cloudflare Browser Rendering) and `AI` (Workers AI) bindings used by `page_screenshot` and `pdf_extract`. Without them those tools return 503 `not_configured` and refund the call. On the Workers Free plan Browser Rendering allows 10 browser minutes a day, 3 concurrent browsers, and one new browser every 20 seconds; idle sessions are reused, and a busy browser returns `browser_busy` (refunded). `property_lookup` works without `CENSUS_API_KEY` but then omits the neighborhood figures.
