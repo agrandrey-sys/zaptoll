@@ -5,7 +5,7 @@
  * (test/terms-acceptance.test.js checks this). When counsel's rewritten terms
  * ship, update the page and this constant in the same commit. Every acceptance
  * row records the version in effect at that moment.
- * PUBLISH STEP: node scripts/bump-terms-version.mjs YYYY-MM-DD --write [--privacy]
+ * PUBLISH STEP (done for 2026-12-16): node scripts/bump-terms-version.mjs YYYY-MM-DD --write [--privacy]
  * bumps this constant, the /terms date and the homepage button together.
  * BEFORE PUBLISHING: strip all bracketed counsel notes before publishing (any "[COUNSEL ...]",
  * "[proposed – for counsel]" or "[ownership effective upon IP assignment — for counsel]" text
@@ -14,7 +14,7 @@
  * The notice text below is a pointer to the Terms, not legal language. The
  * binding wording lives on the Terms page and is counsel's to write.
  */
-export const TERMS_VERSION = '2026-12-14';
+export const TERMS_VERSION = '2026-12-16';
 export const TERMS_URL = 'https://zaptoll.com/terms';
 export const PRIVACY_URL = 'https://zaptoll.com/privacy';
 

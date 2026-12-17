@@ -17,6 +17,6 @@ test('the Terms publish step bumps version, /terms date and the homepage button 
   assert.match(out.home, /data-terms-version="2027-01-05"/);
   assert.equal(longDate('2026-12-20'), 'December 20, 2026');
   assert.throws(() => longDate('12/20/2026'));
-  // The real files are untouched: the live version stays as it is until publication.
-  assert.match(read('src/terms.js'), /export const TERMS_VERSION = '2026-12-14';/);
+  // The real files are untouched by the in-memory bump: the published version is still in place.
+  assert.match(read('src/terms.js'), /export const TERMS_VERSION = '2026-12-16';/);
 });
