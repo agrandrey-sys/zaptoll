@@ -1,6 +1,6 @@
 # ZapToll
 
-**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 27 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -45,6 +45,7 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `building_permits` | 5 credits ($0.005) | New housing units permitted by county, metro or city (Census Building Permits Survey): latest month, year to date, change from last year |
 | `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
 | `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
+| `verify_asset` | 50 credits ($0.05) | Universal due diligence: one call for a US property (address or ZIP), a US-listed stock (ticker) or a crypto token or wallet. Returns a verdict (clear, caution, high_risk, insufficient_data), flags, a breakdown by section, sources and what could not be checked. Also payable per call with x402 at /x402/verify |
 | `token_verdict` | 20 credits ($0.02) | Pre-trade risk grade A to F for a Solana or EVM token or wallet, with plain reasons and a list of checks that could not run. A risk signal, not financial advice or a guarantee |
 | `wallet_balance` | free | Read the credit balance of your key |
 
@@ -143,6 +144,10 @@ curl -i "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8V
 
 When `CDP_API_KEY_ID` and `CDP_API_KEY_SECRET` are set, the payment is verified and settled through the Coinbase CDP facilitator (`https://api.cdp.coinbase.com/platform/v2/x402`), and the 402 response includes Bazaar discovery metadata so the endpoint can be listed. If those secrets are missing, or the secret cannot sign a CDP request, settlement stays on the PayAI facilitator and the 402 body is unchanged. If the verdict fails, the payment is not settled.
 token_verdict is a risk signal only: not financial advice, not a recommendation and not a guarantee.
+
+### Pay per call with x402 (verify_asset)
+
+`verify_asset` (one due-diligence verdict for a property, stock or crypto token) is also payable per request over x402: $0.05 USDC at `GET /x402/verify?target=<address, ZIP, ticker or token address>`. It shares the facilitator, networks and unpaid-402 behaviour of the token route and is listed in `/.well-known/x402`. Set `X402_VERIFY_ENABLED=off` to remove it from the manifest and answer 404.
 
 ### x402 conformance
 

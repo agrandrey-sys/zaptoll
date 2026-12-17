@@ -1,8 +1,11 @@
 import { HttpError } from './errors.js';
 import { fetchJson, UPSTREAM_HOSTS } from './upstream.js';
 import { cacheGet, cacheSet } from './cache.js';
-import { DATA_TOOLS_2 } from './data-tools-2.js';
-import { CENSUS_ATTRIBUTION, DEFAULT_ACS_YEAR, femaFlood } from './property.js';
+import { DATA_TOOLS_2, buildingPermitsTool, zipHousingTrendsTool, insiderTradesTool, earningsCalendarTool } from './data-tools-2.js';
+import { CENSUS_ATTRIBUTION, DEFAULT_ACS_YEAR, femaFlood, propertyLookup } from './property.js';
+import { stockQuotes } from './quotes.js';
+import { parseTokenVerdictArgs, tokenVerdictTool } from './token-verdict.js';
+import { parseVerifyArgs, verifyAssetTool } from './verify.js';
 
 /**
  * Data tools added in 1.3.0. Every source is free and public, needs no paid plan,
@@ -99,6 +102,8 @@ export async function geocodeAddress(address, fetchImpl) {
 }
 
 async function locate(loc, fetchImpl) {
+  // verify_asset passes an address it has already geocoded so the Census geocoder is called once per request.
+  if (loc.resolved) return loc.resolved;
   if (loc.address) return { query: loc.address, ...(await geocodeAddress(loc.address, fetchImpl)) };
   return { query: loc.lat + ',' + loc.lon, matched_address: null, lat: loc.lat, lon: loc.lon, state: null, state_fips: null, county: null, county_fips: null, census_tract: null, zip: null };
 }
@@ -979,6 +984,9 @@ export async function companyFinancialsTool(query, ctx) {
 
 /* ---------------- Registry: one entry per tool, used by MCP, REST and the stdio server ---------------- */
 
+/** The data modules verify_asset fans out across, passed in so verify.js has no import cycle and tests can stub them. */
+const VERIFY_MODULES = { propertyLookup, propertyRiskTool, insuranceEstimateTool, areaDemographicsTool, parseAreaArgs, buildingPermitsTool, zipHousingTrendsTool, stockQuotes, companyFinancialsTool, parseFinancialsArgs, insiderTradesTool, earningsCalendarTool, parseTokenVerdictArgs, tokenVerdictTool };
+
 export const DATA_TOOLS = [
   { name: 'crypto_quote', priceKey: 'cryptoQuote', parse: parseCryptoArgs, run: cryptoQuoteTool },
   { name: 'company_financials', priceKey: 'companyFinancials', parse: parseFinancialsArgs, run: companyFinancialsTool },
@@ -992,6 +1000,7 @@ export const DATA_TOOLS = [
   { name: 'insurance_estimate', priceKey: 'insuranceEstimate', parse: (a) => parseLocation(a, { requireAddress: true }), run: insuranceEstimateTool },
   { name: 'area_demographics', priceKey: 'areaDemographics', parse: parseAreaArgs, run: areaDemographicsTool },
   ...DATA_TOOLS_2,
+  { name: 'verify_asset', priceKey: 'verifyAsset', parse: parseVerifyArgs, run: (query, ctx) => verifyAssetTool(query, { ...ctx, modules: ctx.modules || VERIFY_MODULES }) },
 ];
 
 export const DATA_TOOL_MAP = new Map(DATA_TOOLS.map((t) => [t.name, t]));

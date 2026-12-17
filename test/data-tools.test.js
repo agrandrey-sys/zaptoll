@@ -133,12 +133,12 @@ const MIAMI = '1700 Convention Center Dr, Miami Beach, FL 33139';
 const PARADISE = '5555 Skyway, Paradise, CA 95969';
 
 test('every data tool has a price, an MCP definition, an example and a REST path', () => {
-  assert.equal(MCP_TOOLS.length, 26);
+  assert.equal(MCP_TOOLS.length, 27);
   const names = new Set(MCP_TOOLS.map((t) => t.name));
   for (const tool of DATA_TOOLS) {
     assert.ok(names.has(tool.name), tool.name);
     const price = PRICES[tool.priceKey];
-    assert.ok(price.credits >= 2 && price.credits <= 25, tool.name);
+    assert.ok(price.credits >= 2 && price.credits <= 50, tool.name);
     assert.match(price.path, /^\/v1\//);
     const def = MCP_TOOLS.find((t) => t.name === tool.name);
     assert.match(def.description, new RegExp('Price: ' + price.credits + ' credits'));
@@ -303,4 +303,57 @@ test('a data tool returns 402 when the balance is short and does not call upstre
   assert.equal(short.status, 402);
   assert.equal(calls.length, before);
   assert.equal(await balanceOf(db, auth), 5);
+});
+
+test('verify_asset over REST and MCP: one 50-credit call, partial results, refunds on no match', async () => {
+  cacheClear();
+  resetEdgarCache();
+  const db = createMemoryD1();
+  const auth = await newKey(db);
+  const prop = await call(db, '/v1/verify' + q({ target: MIAMI }), { headers: auth });
+  assert.equal(prop.status, 200);
+  assert.equal(prop.json.credits_charged, 50);
+  assert.equal(prop.json.type, 'property');
+  assert.equal(prop.json.subject.matched_address, '1700 CONVENTION CENTER DR, MIAMI BEACH, FL, 33139');
+  assert.equal(prop.json.sections.address.flood_zone.zone, 'AE');
+  assert.equal(prop.json.sections.hazards.status, 'ok');
+  assert.deepEqual(prop.json.sections.hazards.top_hazards, ['Hurricane']);
+  assert.equal(prop.json.sections.insurance.homeowners.annual_typical_usd, 2880);
+  assert.equal(prop.json.sections.area_demographics.status, 'ok');
+  // The Census permit files are not reachable in this mock: that section is reported, the call still succeeds.
+  assert.equal(prop.json.sections.building_permits.status, 'unavailable');
+  assert.ok(prop.json.missing.some((m) => m.section === 'building_permits'));
+  assert.equal(prop.json.verdict.level, 'high_risk');
+  assert.ok(prop.json.verdict.flags.some((f) => f.id === 'flood_sfha' && f.severity === 'high'));
+  assert.ok(prop.json.sources.includes('FEMA National Risk Index'));
+  assert.equal(await balanceOf(db, auth), 5000 - 50);
+
+  const viaMcp = await call(db, '/mcp', { method: 'POST', headers: auth, body: mcp('verify_asset', { target: PARADISE, type: 'property' }) });
+  const m = JSON.parse(viaMcp.json.result.content[0].text);
+  assert.equal(m.credits_charged, 50);
+  assert.equal(m.sections.hazards.california_fire_hazard_zone.zone, 'Very High');
+  assert.ok(m.verdict.flags.some((f) => f.id === 'cal_fire_very_high'));
+  assert.equal(await balanceOf(db, auth), 5000 - 100);
+
+  const stock = await call(db, '/v1/verify' + q({ target: 'AAPL' }), { headers: auth });
+  assert.equal(stock.status, 200);
+  assert.equal(stock.json.type, 'stock');
+  assert.equal(stock.json.sections.financials.status, 'ok');
+  assert.equal(stock.json.sections.financials.periods[0].revenue_usd, 478834e6);
+  assert.equal(stock.json.sections.quote.status, 'unavailable');
+  assert.ok(stock.json.missing.length >= 1);
+
+  const before = await balanceOf(db, auth);
+  const nowhere = await call(db, '/v1/verify' + q({ target: '1 Nowhere Rd, Atlantis, ZZ' }), { headers: auth });
+  assert.equal(nowhere.status, 404);
+  const badTarget = await call(db, '/v1/verify' + q({ target: 'BTC' }), { headers: auth });
+  assert.equal(badTarget.status, 400);
+  assert.equal(badTarget.json.error.code, 'invalid_target');
+  assert.equal(await balanceOf(db, auth), before);
+
+  db.sqlite.prepare('UPDATE api_keys SET balance_credits = 20').run();
+  const callsBefore = calls.length;
+  const short = await call(db, '/v1/verify' + q({ target: MIAMI }), { headers: auth });
+  assert.equal(short.status, 402);
+  assert.equal(calls.length, callsBefore);
 });

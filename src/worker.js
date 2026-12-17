@@ -9,7 +9,7 @@ import { parseTickers, stockQuotes } from './quotes.js';
 import { capturePageScreenshot, extractPdfText, parsePdfArgs, parseScreenshotArgs } from './premium.js';
 import { parsePropertyArgs, propertyLookup } from './property.js';
 import { DATA_TOOL_MAP, DATA_TOOLS } from './data-tools.js';
-import { handleX402, x402Manifest, X402_MANIFEST_PATH, X402_PATH } from './x402.js';
+import { handleX402, handleX402Verify, x402Manifest, X402_MANIFEST_PATH, X402_PATH, X402_VERIFY_PATH } from './x402.js';
 import { ACCEPTANCE_NOTICE, optionalAcceptance, readKeyAcceptance, requireExplicitAcceptance, termsHeaders, termsInfo } from './terms.js';
 import { checkVerdictOutcomes } from './token-verdict.js';
 import { deepHealth, usageMetrics } from './metrics.js';
@@ -89,6 +89,7 @@ function configFromEnv(env) {
     x402PayToBase: String(env.X402_PAY_TO_BASE || '').trim(),
     x402Solana: String(env.X402_SOLANA || 'auto').trim(),
     x402Facilitator: (env.X402_FACILITATOR_URL || 'https://facilitator.payai.network').replace(/\/$/, ''),
+    x402VerifyEnabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_VERIFY_ENABLED ?? '1').toLowerCase()),
     x402Enabled: !['0', 'false', 'no', 'off'].includes(String(env.X402_ENABLED ?? '1').toLowerCase()),
     cdpApiKeyId: String(env.CDP_API_KEY_ID || '').trim(),
     cdpApiKeySecret: String(env.CDP_API_KEY_SECRET || '').trim(),
@@ -233,7 +234,7 @@ async function metered(ctx, spec, exec) {
       credits_charged: 0,
       topup: '/v1/billing/stripe/checkout',
       topup_usdc: '/v1/billing/usdc',
-      x402: 'Or pay per call in USDC without a key: GET /x402/token-verdict (token_verdict only).',
+      x402: 'Or pay per call in USDC without a key: GET /x402/token-verdict (token_verdict) or GET /x402/verify (verify_asset).',
     });
   }
   try {
@@ -585,6 +586,9 @@ async function routeRequest(request, env = {}, deps = {}) {
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_PATH) {
       return await handleX402(request, url, { config, env, fetchImpl, requestId });
+    }
+    if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname === X402_VERIFY_PATH) {
+      return await handleX402Verify(request, url, { config, env, fetchImpl, requestId, providers });
     }
     if (request.method === 'GET' && url.pathname === TRACK_RECORD_JSON) {
       const record = await cachedVerdictTrackRecord(env.DB);
