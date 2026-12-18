@@ -2,7 +2,7 @@
 
 ZapToll is a hosted (remote) MCP server. There is nothing to install or build. You only need an API key.
 
-## 1. Get a free API key (includes $5 of starter credits, no card)
+## 1. Get a free API key (includes $1 of starter credits, no card)
 
 ```bash
 curl -s -X POST https://zaptoll.com/v1/keys
