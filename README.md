@@ -1,6 +1,6 @@
 # ZapToll
 
-**The data toolbox for finance and real estate AI agents, over MCP and REST: 26 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web.** One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
+**The data toolbox for finance and real estate AI agents, over MCP and REST: 30 pay-per-call tools for pre-trade crypto token risk grades, insider trades, earnings dates, stocks, crypto, company financials, SEC filings, economic data, FX, weather, flood and fire zones, property risk, insurance estimates, demographics and the web, plus Slipcheck receipt checks (a risk score for one receipt image, $0.03) and Fieldpanel synthetic customer panels (120, 360 or 960 personas, $5, $12 or $25).** Operated by Northwest Enterprises Inc. One API key, prepaid credits, no subscription. Every new key starts with **$5 in free credits** and needs no card.
 
 - Website: [zaptoll.com](https://zaptoll.com)
 - Remote MCP endpoint (Streamable HTTP): `https://api.zaptoll.com/mcp`
@@ -46,6 +46,10 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
 | `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
 | `token_verdict` | 20 credits ($0.02) | Pre-trade risk grade A to F for a Solana or EVM token or wallet, with plain reasons and a list of checks that could not run. A risk signal, not financial advice or a guarantee |
+| `slipcheck` | 30 credits ($0.03) | Slipcheck: check one receipt image (JPEG, PNG, GIF or BMP, max 8 MB). Returns a risk score 0-100, a label and machine-readable reasons. An indicator, not a fraud verdict. Paid through ZapToll at `POST https://zaptoll.com/v1/slipcheck` |
+| `customer_panel_test_120` | 5,000 credits ($5) | Fieldpanel: 120 synthetic customers react to a headline pair, ad text, landing page, video link or price. Personas are synthetic, not real shoppers. Measured only on headline pairs |
+| `customer_panel_test_360` | 12,000 credits ($12) | Fieldpanel: the same panel test with 360 synthetic personas |
+| `customer_panel_test_960` | 25,000 credits ($25) | Fieldpanel: the same panel test with 960 synthetic personas |
 | `wallet_balance` | free | Read the credit balance of your key |
 
 All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, FHFA, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
