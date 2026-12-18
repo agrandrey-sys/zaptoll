@@ -46,17 +46,17 @@ On Glama you can browse the tools, check the quality score, and try the server i
 | `zip_housing_trends` | 5 credits ($0.005) | FHFA home price index for the ZIP area plus Census home value and rent trends over 5 and 10 years |
 | `page_read` | 2 credits ($0.002) | Cheapest page reader: title and main text as Markdown, robots.txt respected, no links list |
 | `token_verdict` | 20 credits ($0.02) | Pre-trade risk grade A to F for a Solana or EVM token or wallet, with plain reasons and a list of checks that could not run. A risk signal, not financial advice or a guarantee |
-| `slipcheck` | 30 credits ($0.03) | Slipcheck: check one receipt image (JPEG, PNG, GIF or BMP, max 8 MB). Returns a risk score 0-100, a label and machine-readable reasons. An indicator, not a fraud verdict. Paid through ZapToll at `POST https://zaptoll.com/v1/slipcheck` |
-| `customer_panel_test_120` | 5,000 credits ($5) | Fieldpanel: 120 synthetic customers react to a headline pair, ad text, landing page, video link or price. Personas are synthetic, not real shoppers. Measured only on headline pairs |
-| `customer_panel_test_360` | 12,000 credits ($12) | Fieldpanel: the same panel test with 360 synthetic personas |
-| `customer_panel_test_960` | 25,000 credits ($25) | Fieldpanel: the same panel test with 960 synthetic personas |
+| `slipcheck` | 10 credits ($0.01), Launch price through Jan 1, 2027 | Slipcheck: check one receipt image (JPEG, PNG, GIF or BMP, max 8 MB). Returns a risk score 0-100, a label and machine-readable reasons. An indicator, not a fraud verdict. Paid through ZapToll at `POST https://zaptoll.com/v1/slipcheck` |
+| `customer_panel_test_120` | 2,000 credits ($2), Launch price through Jan 1, 2027 | Fieldpanel: 120 synthetic customers react to a headline pair, ad text, landing page, video link or price. Personas are synthetic, not real shoppers. Measured only on headline pairs |
+| `customer_panel_test_360` | 5,000 credits ($5), Launch price through Jan 1, 2027 | Fieldpanel: the same panel test with 360 synthetic personas |
+| `customer_panel_test_960` | 10,000 credits ($10), Launch price through Jan 1, 2027 | Fieldpanel: the same panel test with 960 synthetic personas |
 | `wallet_balance` | free | Read the credit balance of your key |
 
 All data sources are free public sources (SEC, FRED, ECB, NWS, FEMA, CAL FIRE, US Census, FHFA, Coinbase); each result names its source. 1 credit = $0.001. Calls that fail upstream are refunded. If your balance is too low the call returns `402 Payment Required` and nothing is charged. Top up by card (Stripe) or with USDC on Solana.
 
 ## Try it free, then connect in a minute
 
-Get a key in one line (no account, no card, $5 of credits):
+Get a key in one line (no account, no card, $1 of credits):
 
 ```bash
 curl -s -X POST https://zaptoll.com/v1/keys
@@ -65,7 +65,7 @@ curl -s -X POST https://zaptoll.com/v1/keys
 Every tool with input, a real sample output, price and measured time: [zaptoll.com/capabilities](https://zaptoll.com/capabilities). Daily agent workflows and their cost per run are on the same page.
 
 - **Live demo, no key:** the homepage [zaptoll.com/#demo](https://zaptoll.com/#demo) runs four real tools (stock quote, crypto price, web search, property check). Limits: 5 tries per visitor per day, plus a small daily cap for everyone. The same thing over HTTP: `POST https://zaptoll.com/v1/demo` with `{"tool":"stock_quote","arguments":{"tickers":"NVDA"}}`, and `GET /v1/demo/status` for tries left.
-- **Free key:** `POST https://zaptoll.com/v1/keys` returns a key with **$5 (5,000 credits, about 500 searches), no card, no signup**.
+- **Free key:** `POST https://zaptoll.com/v1/keys` returns a key with **$1 (1,000 credits, about 100 searches), no card, no signup** (Launch price through Jan 1, 2027).
 - **Connect (copy and paste):**
   - Claude Code: `claude mcp add --transport http zaptoll https://zaptoll.com/mcp --header "Authorization: Bearer YOUR_KEY"`
   - Claude Desktop: `mcp-remote` config, shown on the homepage with your key filled in
@@ -82,7 +82,7 @@ Every tool with input, a real sample output, price and measured time: [zaptoll.c
 
 ## Quick start
 
-1. Get a key (includes $5 free credits):
+1. Get a key (includes $1 free credits):
 
 ```bash
 curl -s https://api.zaptoll.com/v1/keys \
@@ -173,7 +173,7 @@ This repository is the full server behind the hosted service (Cloudflare Workers
 
 Pay-per-call tools for AI agents. Live at [zaptoll.com](https://zaptoll.com) and [zaptoll.ai](https://zaptoll.ai). One API key, one micro-credit balance, no monthly minimum.
 
-1 credit = **$0.001**. A new key starts with **5,000 credits ($5.00)**. Calls that fail upstream are refunded. Calls you cannot afford return **402 Payment Required** and do not touch the balance.
+1 credit = **$0.001**. A new key starts with **1,000 credits ($1.00)** ($1 free to start, Launch price through Jan 1, 2027). Calls that fail upstream are refunded. Calls you cannot afford return **402 Payment Required** and do not touch the balance.
 
 | Tool | Price | What you get |
 | --- | --- | --- |
